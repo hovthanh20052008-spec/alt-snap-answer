@@ -278,7 +278,9 @@ def ask_antigravity(png_list):
         model = os.environ.get("ANTIGRAVITY_MODEL", "").strip()
         if model:
             cmd += ["--model", model]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=200)
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              timeout=200, creationflags=creationflags)
     if proc.returncode != 0:
         raise RuntimeError(f"agy failed: {(proc.stderr or proc.stdout)[:200]}")
     try:

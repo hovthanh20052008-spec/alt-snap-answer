@@ -71,6 +71,7 @@ ANSWER_LANGUAGE = ("Vietnamese question -> answer in Vietnamese with full diacri
 MAX_ANSWER_WORDS = 40
 OVERLAY_SECONDS = 45          # auto-close the answer box after this
 MAX_BATCH_IMAGES = 10         # most captures saved before L sends them
+MODEL_TIMEOUT = 30            # seconds per model; no answer in 30s -> switch model
 SAVE_CAPTURES = True          # keep every screenshot in captures/
 
 AI_PROMPT = (
@@ -204,12 +205,18 @@ def ask_gemini(png_list):
             "https://generativelanguage.googleapis.com/v1beta/models/"
             f"{model}:generateContent"
         )
-        resp = requests.post(
-            url,
-            json=payload,
-            headers={"x-goog-api-key": GEMINI_API_KEY},
-            timeout=25,
-        )
+        try:
+            resp = requests.post(
+                url,
+                json=payload,
+                headers={"x-goog-api-key": GEMINI_API_KEY},
+                timeout=MODEL_TIMEOUT,
+            )
+        except requests.RequestException as exc:
+            # 30s with no answer (or network error): switch to the next model
+            last_error = f"{model} no answer in {MODEL_TIMEOUT}s ({exc.__class__.__name__})"
+            print(f"{last_error} -> switching model", flush=True)
+            continue
         if resp.status_code == 200:
             data = resp.json()
             parts = data["candidates"][0]["content"]["parts"]
@@ -245,7 +252,7 @@ def ask_claude(png_list):
         headers={"x-api-key": ANTHROPIC_API_KEY,
                  "anthropic-version": "2023-06-01",
                  "content-type": "application/json"},
-        timeout=25,
+        timeout=MODEL_TIMEOUT,
     )
     if resp.status_code != 200:
         raise RuntimeError(f"Claude API error {resp.status_code}: {resp.text[:200]}")
@@ -258,7 +265,13 @@ def ask_ai(png_list):
     if mode == "claude":
         return ask_claude(png_list)
     if mode == "antigravity":
-        return ask_antigravity(png_list)
+        try:
+            return ask_antigravity(png_list)
+        except Exception as exc:
+            if not GEMINI_API_KEY:
+                raise
+            print(f"{exc} -> switching to Gemini (fast)", flush=True)
+            return ask_gemini(png_list)
     return ask_gemini(png_list)
 
 
@@ -294,14 +307,19 @@ def ask_antigravity(png_list):
             "Do not run shell commands and do not edit files. " + AI_PROMPT
         )
         cmd = [agy, "-p", prompt, "--mode", "plan",
-               "--output-format", "json", "--print-timeout", "180s"]
+               "--output-format", "json", "--print-timeout", f"{MODEL_TIMEOUT}s"]
         model = os.environ.get("ANTIGRAVITY_MODEL", "").strip()
         if model:
             cmd += ["--model", model]
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        proc = subprocess.run(cmd, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace",
-                              timeout=200, creationflags=creationflags)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace",
+                                  timeout=MODEL_TIMEOUT + 5,
+                                  creationflags=creationflags)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(
+                f"Antigravity no answer in {MODEL_TIMEOUT}s")
     if proc.returncode != 0:
         raise RuntimeError(f"agy failed: {(proc.stderr or proc.stdout)[:200]}")
     try:

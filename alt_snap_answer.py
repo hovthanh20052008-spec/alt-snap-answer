@@ -568,7 +568,7 @@ def clean_math(text):
     if not text:
         return text
     text = re.sub(r"\\d?frac\{([^{}]+)\}\{([^{}]+)\}", r"(\1)/(\2)", text)
-    text = re.sub(r"\\sqrt\{([^{}]+)\}", r"\u221a(\1)", text)
+    text = re.sub(r"\\sqrt\{([^{}]+)\}", "\u221a(\\1)", text)
     for latex, symbol in (
         (r"\\times", "\u00d7"), (r"\\div", "\u00f7"), (r"\\pm", "\u00b1"),
         (r"\\mp", "\u2213"), (r"\\leq?", "\u2264"), (r"\\geq?", "\u2265"),

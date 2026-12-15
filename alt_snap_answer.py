@@ -156,7 +156,14 @@ def _load_usage():
         data = {}
     today = time.strftime("%Y-%m-%d")
     if data.get("date") != today:
-        data = {"date": today}
+        keep = {"date": today}
+        if data.get("month") == today[:7]:
+            keep["month"] = data["month"]
+            keep["month_totals"] = data.get("month_totals", {})
+        data = keep
+    if data.get("month") != today[:7]:
+        data["month"] = today[:7]
+        data["month_totals"] = {}
     return data
 
 
@@ -164,27 +171,48 @@ def record_usage(mode, tokens=0):
     import json
     try:
         data = _load_usage()
-        entry = data.setdefault(mode, {"requests": 0, "tokens": 0})
-        entry["requests"] += 1
-        entry["tokens"] += int(tokens or 0)
+        for bucket in (data, data.setdefault("month_totals", {})):
+            entry = bucket.setdefault(mode, {"requests": 0, "tokens": 0})
+            entry["requests"] += 1
+            entry["tokens"] += int(tokens or 0)
         USAGE_FILE.write_text(json.dumps(data), encoding="utf-8")
     except Exception:
         pass
 
 
 def usage_line(mode):
-    if mode == "antigravity":
-        return "Usage: Antigravity quota (see agy)"
-    entry = _load_usage().get(mode, {"requests": 0, "tokens": 0})
+    data = _load_usage()
+    entry = data.get(mode, {"requests": 0, "tokens": 0})
     used, tokens = entry["requests"], entry["tokens"]
     line = f"Today: {used} requests, {tokens:,} tokens"
-    limit = DAILY_LIMITS.get(mode)
-    if limit:
-        line += f"  •  ~{max(0, limit - used)} left today"
-    else:
-        line += "  •  credits: see dashboard"
-    return line
-
+    if mode == "gemini":
+        return line + f"  \u2022  ~{max(0, DAILY_LIMITS['gemini'] - used)} left today"
+    if mode == "openai":
+        month = data.get("month_totals", {}).get(
+            "openai", {"requests": 0, "tokens": 0})
+        # Rough blended estimate for gpt-6-luna image questions.
+        spent = month["tokens"] * 0.20 / 1_000_000
+        try:
+            credit = float(os.environ.get("OPENAI_CREDIT_USD", "") or 0)
+        except ValueError:
+            credit = 0
+        if credit > 0:
+            left = max(0.0, credit - spent)
+            per_req = spent / month["requests"] if month["requests"] else 0.0005
+            est = int(left / per_req) if per_req > 0 else 0
+            return line + f"  \u2022  ~${left:.2f} credit left (~{est:,} requests)"
+        return line + f"  \u2022  ~${spent:.3f} used this month (set OPENAI_CREDIT_USD)"
+    if mode == "antigravity":
+        try:
+            limit = int(os.environ.get("ANTIGRAVITY_WEEKLY_REQUESTS", "") or 0)
+        except ValueError:
+            limit = 0
+        month = data.get("month_totals", {}).get(
+            "antigravity", {"requests": 0, "tokens": 0})
+        if limit > 0:
+            return line + f"  \u2022  ~{max(0, limit - month['requests'])} left (est.)"
+        return line + "  \u2022  quota %: see agy"
+    return line + "  \u2022  credits: see dashboard"
 
 
 # ---------------------------------------------------------------- helpers
@@ -428,9 +456,14 @@ def ask_antigravity(png_list):
     try:
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:
+        record_usage("antigravity")
         return proc.stdout.strip()
     if data.get("status") not in (None, "SUCCESS"):
         raise RuntimeError(f"agy status {data.get('status')}: {str(data)[:200]}")
+    usage = data.get("usage") or {}
+    total = usage.get("total_tokens") or sum(
+        v for v in usage.values() if isinstance(v, (int, float)))
+    record_usage("antigravity", total)
     return str(data.get("response", "")).strip()
 
 

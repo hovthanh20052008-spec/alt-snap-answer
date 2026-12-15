@@ -62,7 +62,7 @@ when you need to type normally, and **Shift+P** again to resume.
 On error the batch is kept, so **L** retries and **Esc** clears it.
 Captures are also saved as PNG files in the `captures/` folder.
 
-## Answer format and language
+## Answer format (math uses plain Unicode symbols like × ÷ √ π ≤, never LaTeX) and language
 
 Answers stay very short: max 40 words, max 2 lines, no intro and no
 restating the question.

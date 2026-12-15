@@ -88,7 +88,9 @@ AI_PROMPT = (
     "top to bottom starting at 1 and reply like Option 2, 4, 6, 7. "
     "Line 2: only a few keywords, maximum 8 words total, naming what those choices say; "
     "no full option text, no explanation. "
-    "Code or error: give only the fix. "
+    "Code or error: give only the fix. " + "Math: never use LaTeX or $...$; write formulas with plain Unicode symbols "
+    "(\u00d7 \u00f7 \u221a \u03c0 \u2264 \u2265 \u2260 \u00b1 \u00b0 \u00b2 \u00b3 \u221e \u2192), fractions as a/b, "
+    "powers as x\u00b2 or x^n, roots as \u221a(x). Example: x = -9/5. " 
     "If the screenshots contain no clear question, say in one short line what they show."
 )
 
@@ -100,7 +102,9 @@ AI_PROMPT_LONG = (
     "errors show the complete fix with a brief explanation. For multiple choice, name the "
     "correct choice(s) first, then explain why each is right and why the others are wrong. "
     "Use short paragraphs or a simple list. No introduction, no restating the question. "
-    "Aim for completeness over brevity, but stay focused on what the screenshots ask."
+    "Aim for completeness over brevity, but stay focused on what the screenshots ask. " + "Math: never use LaTeX or $...$; write formulas with plain Unicode symbols "
+    "(\u00d7 \u00f7 \u221a \u03c0 \u2264 \u2265 \u2260 \u00b1 \u00b0 \u00b2 \u00b3 \u221e \u2192), fractions as a/b, "
+    "powers as x\u00b2 or x^n, roots as \u221a(x). Example: x = -9/5. "
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -558,6 +562,30 @@ def process_capture(p1, p2):
         state["busy"] = False
 
 
+def clean_math(text):
+    """Safety net: convert any LaTeX the model still emits to plain symbols."""
+    import re
+    if not text:
+        return text
+    text = re.sub(r"\\d?frac\{([^{}]+)\}\{([^{}]+)\}", r"(\1)/(\2)", text)
+    text = re.sub(r"\\sqrt\{([^{}]+)\}", r"\u221a(\1)", text)
+    for latex, symbol in (
+        (r"\\times", "\u00d7"), (r"\\div", "\u00f7"), (r"\\pm", "\u00b1"),
+        (r"\\mp", "\u2213"), (r"\\leq?", "\u2264"), (r"\\geq?", "\u2265"),
+        (r"\\neq", "\u2260"), (r"\\approx", "\u2248"), (r"\\pi", "\u03c0"),
+        (r"\\infty", "\u221e"), (r"\\rightarrow", "\u2192"),
+        (r"\\Rightarrow", "\u21d2"), (r"\\degree", "\u00b0"),
+        (r"\\cdot", "\u00b7"), (r"\\alpha", "\u03b1"), (r"\\beta", "\u03b2"),
+        (r"\\theta", "\u03b8"), (r"\\Delta", "\u0394"),
+        (r"\\sum", "\u2211"), (r"\\int", "\u222b"),
+    ):
+        text = re.sub(latex + r"\b", symbol, text)
+    text = text.replace("$$", "").replace("$", "")
+    text = re.sub(r"\\[a-zA-Z]+", "", text)  # drop leftover LaTeX commands
+    text = text.replace("{", "(").replace("}", ")")
+    return text.strip()
+
+
 def process_send_batch():
     """L: send every saved image in ONE Gemini request, answer below cursor."""
     x, y = cursor_pos()
@@ -566,7 +594,7 @@ def process_send_batch():
     print(f"Sending {len(images)} image(s) via {state.get('mode', MODE)}...", flush=True)
     try:
         ui_queue.put(("hide",))  # no Thinking box: overlay appears only with the answer
-        answer = ask_ai(images)
+        answer = clean_math(ask_ai(images))
         print(f"Answer in {time.time() - started:.1f}s", flush=True)
         ui_queue.put(("refresh_status",))  # panel usage updates live
         state["batch"] = []  # clear only after a successful answer

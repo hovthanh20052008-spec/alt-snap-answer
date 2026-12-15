@@ -28,6 +28,8 @@ Controls:
   Esc             cancel point 1 / clear the saved batch / close the box
   F10             quit
   Shift+/         show/hide the help panel at the bottom-right corner
+  P               pause / resume all hotkeys (except P, Shift+/, F10)
+  G               switch AI: Gemini (fast) <-> Antigravity (agy)
 
 While visible, the answer box follows the mouse cursor.
 
@@ -114,7 +116,9 @@ if GEMINI_API_KEY == "paste_your_key_here":
     GEMINI_API_KEY = ""
 
 ui_queue = queue.Queue()
-state = {"point1": None, "busy": False, "batch": []}  # batch = saved PNG bytes awaiting L
+state = {"point1": None, "busy": False, "batch": [],
+         "paused": False,
+         "mode": MODE if MODE in ("gemini", "antigravity", "claude") else "gemini"}
 
 
 # ---------------------------------------------------------------- helpers
@@ -237,9 +241,10 @@ def ask_claude(png_list):
 
 
 def ask_ai(png_list):
-    if MODE == "claude":
+    mode = state.get("mode", MODE)  # G key switches gemini <-> antigravity live
+    if mode == "claude":
         return ask_claude(png_list)
-    if MODE == "antigravity":
+    if mode == "antigravity":
         return ask_antigravity(png_list)
     return ask_gemini(png_list)
 
@@ -332,7 +337,7 @@ def process_capture(p1, p2):
     x, y = p2
     try:
         png = capture_region(p1, p2)
-        if MODE in ("gemini", "claude", "antigravity"):
+        if state.get("mode", MODE) in ("gemini", "claude", "antigravity"):
             if len(state["batch"]) >= MAX_BATCH_IMAGES:
                 ui_queue.put((
                     "show", x, y,
@@ -405,9 +410,28 @@ def start_listener():
         if alt_down_at[0] is not None:
             alt_combo[0] = True  # e.g. Alt+Tab -> not a tap
 
-        if getattr(key, "char", None) == "?" and alt_down_at[0] is None:
+        char = getattr(key, "char", None)
+        if char in ("p", "P") and alt_down_at[0] is None:
+            state["paused"] = not state["paused"]
+            x, y = cursor_pos()
+            ui_queue.put(("show", x, y,
+                          "Đã tạm dừng" if state["paused"] else "Đang chạy",
+                          2))
+        elif char == "?" and alt_down_at[0] is None:
             ui_queue.put(("toggle_help",))  # Shift+/ shows/hides the panel directly
-        elif getattr(key, "char", None) in ("m", "M") and alt_down_at[0] is None:
+        elif key == keyboard.Key.f10:
+            ui_queue.put(("quit",))
+        elif state["paused"]:
+            return  # paused: Alt/L/M/G/Esc do nothing until P resumes
+        elif char in ("g", "G") and alt_down_at[0] is None:
+            state["mode"] = ("antigravity" if state["mode"] == "gemini"
+                             else "gemini")
+            x, y = cursor_pos()
+            ui_queue.put(("show", x, y,
+                          "Antigravity" if state["mode"] == "antigravity"
+                          else "Gemini (nhanh)",
+                          2))
+        elif char in ("m", "M") and alt_down_at[0] is None:
             ui_queue.put(("hide",))  # M closes the answer box immediately
         elif key == keyboard.Key.esc:
             state["point1"] = None
@@ -415,10 +439,8 @@ def start_listener():
             if not state["busy"]:
                 state["batch"] = []  # Esc clears unsent captures
             ui_queue.put(("hide",))
-        elif getattr(key, "char", None) in ("l", "L") and alt_down_at[0] is None:
+        elif char in ("l", "L") and alt_down_at[0] is None:
             trigger_send()  # typing l with nothing saved: trigger_send does nothing
-        elif key == keyboard.Key.f10:
-            ui_queue.put(("quit",))
 
     def on_release(key):
         if key not in (keyboard.Key.alt_l, keyboard.Key.alt_r, keyboard.Key.alt):
@@ -428,7 +450,7 @@ def start_listener():
         if started is None or combo or time.time() - started > 0.6:
             return  # held too long or used as a modifier: ignore
 
-        if state["busy"]:
+        if state["busy"] or state["paused"]:
             return
         pos = cursor_pos()
         if state["point1"] is None:
@@ -534,6 +556,8 @@ class HelpButton:
         "[M]            Tắt khung đáp án\n"
         "[Esc]          Xóa ảnh đã lưu\n"
         "[Shift+/]       Ẩn / hiện bảng này\n"
+        "[P]            Tạm dừng / tiếp tục\n"
+        "[G]            Đổi Gemini / Antigravity\n"
         "[F10]          Thoát app"
     )
 

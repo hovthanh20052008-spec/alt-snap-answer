@@ -91,6 +91,8 @@ fire; log into an X11 session if Alt-Alt does nothing.
 | M | Close answer box immediately |
 | Esc | Cancel Point 1 / clear saved batch / close answer box |
 | Click answer box | Close it |
+| P | Pause / resume all hotkeys (except P, Shift+/, F10) |
+| G | Switch AI live: Gemini (fast) <-> Antigravity (agy) |
 | F10 | Quit |
 | Shift+/ | Show/hide the help panel directly at the bottom-right corner (hidden by default): key symbols (Alt–Alt / L / M / Esc / F10) plus clickable Send / Close / Quit buttons |
 

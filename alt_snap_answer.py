@@ -737,14 +737,10 @@ class HelpButton:
     """
 
     HELP_TEXT = (
-        "[Alt]-[Alt]   Capture / save image\n"
-        "[L]            Send all to AI\n"
-        "[M]            Close answer box\n"
-        "[Esc]          Clear saved images\n"
-        "[Shift+/]       Show / hide this panel\n"
-        "[Shift+P]      Pause / resume\n"
-        "[G]            Switch Gemini / OpenAI / Antigravity\n"
-        "[F10]          Quit app"
+        "Alt x2 Capture    L Send\n"
+        "M Close           Esc Clear\n"
+        "Shift+/ Panel     Shift+P Pause\n"
+        "G Switch AI       F10 Quit"
     )
 
     def __init__(self, root, overlay):
@@ -756,27 +752,27 @@ class HelpButton:
         self.panel.configure(bg="#1e1e2e")
         tk.Label(
             self.panel, text=self.HELP_TEXT, justify="left", anchor="nw",
-            padx=14, pady=10, bg="#1e1e2e", fg="#f5f5f5",
-            font=("Consolas", 11),
+            padx=10, pady=7, bg="#1e1e2e", fg="#f5f5f5",
+            font=("Consolas", 9),
         ).pack()
         self.status = tk.Label(
             self.panel, text="", justify="left", anchor="nw",
-            padx=14, pady=0, bg="#1e1e2e", fg="#a6e3a1",
-            font=("Segoe UI", 10, "bold"),
+            padx=10, pady=0, bg="#1e1e2e", fg="#a6e3a1",
+            font=("Segoe UI", 9, "bold"), wraplength=300,
         )
-        self.status.pack(anchor="w", pady=(0, 8))
+        self.status.pack(anchor="w", pady=(0, 6))
         row = tk.Frame(self.panel, bg="#1e1e2e")
-        row.pack(padx=10, pady=(0, 10))
+        row.pack(padx=7, pady=(0, 7))
         for label, cmd in (
-            ("Send [L]", self._send),
-            ("Close [M]", lambda: (self.overlay.hide(), self.toggle_panel(force_close=True))),
-            ("Quit [F10]", self.root.destroy),
+            ("Send", self._send),
+            ("Close", lambda: (self.overlay.hide(), self.toggle_panel(force_close=True))),
+            ("Quit", self.root.destroy),
         ):
             tk.Button(
                 row, text=label, command=cmd, cursor="hand2",
                 bg="#313244", fg="#f5f5f5", activebackground="#45475a",
                 activeforeground="#ffffff", relief="flat",
-                font=("Segoe UI", 10), padx=8, pady=4,
+                font=("Segoe UI", 9), padx=7, pady=2,
             ).pack(side="left", padx=3)
         self.panel.withdraw()  # hidden until Shift+/ is pressed
         self.panel_open = False

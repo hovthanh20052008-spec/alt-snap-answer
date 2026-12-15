@@ -41,19 +41,20 @@ screenshot, or share your API key.
 | Tap Alt alone | Mark corner 1 — a red dot stays at that spot |
 | Move + tap Alt alone | Mark corner 2 and save the capture to the batch ("Saved 1", "Saved 2", … max 10) |
 | **L** | Send ALL saved images to the AI in one request; answer appears below the cursor |
-| **M** | Close the answer box immediately |
+| **M** | Close the answer box **and** the help panel immediately |
 | **Esc** | Cancel corner 1 / clear the saved batch / close the answer box |
 | **Shift+P** | Pause / resume all hotkeys (except Shift+P, Shift+/, F10) — shows "Paused" / "Running"; plain `p` types normally |
 | **G** | Switch AI live: Gemini (fast) <-> Antigravity — shows which one you switched to |
-| **Shift+/** | Show/hide the help panel at the bottom-right corner; the bottom line shows the current model, e.g. `Using: Gemini Flash-Lite (fast)` |
+| **Shift+/** | Show/hide the help panel at the bottom-right corner; the bottom line shows the current model, e.g. `Using: Gemini Flash-Lite (fast)`, and updates live when you press **G** or **Shift+P** — no need to close and reopen the panel |
 | **F10** | Quit |
 | Click answer box | Close it |
 
 "Tap Alt alone" means press and release Alt by itself, quickly.
 Alt+Tab and other Alt combos do **not** trigger a capture.
 
-All hotkeys are global: typing `l`, `m`, `p`, `g`, or `?` in another app
-also triggers them while Alt Snap Answer is running. Press **Shift+P** to pause
+All hotkeys are global: typing `l`, `m`, `g`, or `?` in another app
+also triggers them while Alt Snap Answer is running (plain `p` is safe —
+pause is **Shift+P**). Press **Shift+P** to pause
 when you need to type normally, and **Shift+P** again to resume.
 
 On error the batch is kept, so **L** retries and **Esc** clears it.
@@ -115,8 +116,9 @@ Gemini and Antigravity without restarting.
 4. Optionally capture a second region the same way ("Saved 2").
 5. Press **L**. One mini answer appears below your cursor using all
    saved images, without leaving the screen you are on.
-6. Press **M** to close it, **Shift+/** to see the help panel and the
-   current model, **G** to switch AI, **Shift+P** to pause/resume.
+6. Press **Shift+/** to see the help panel and the current model,
+   **G** to switch AI (the panel's `Using:` line updates live),
+   **Shift+P** to pause/resume, and **M** to close the answer and panel.
 
 ## Linux
 
@@ -156,9 +158,15 @@ into an X11 session if Alt–Alt does nothing.
 - **"Gemini API error 400/403":** the key in `.env` is wrong, or the file
   is still named `.env.example`. It must be exactly `.env`, with no spaces
   or quotes around the key.
-- **Answer is slow:** Antigravity mode runs a full agent each time.
-  Press **G** to switch to Gemini (fast), or set a faster
+- **Answer is slow / no answer:** each model gets 25 seconds; with no
+  answer in 25 seconds the app automatically switches model
+  (Flash-Lite -> Hydrogen, Antigravity -> Gemini). Run `run.bat` to see
+  `Sending...`, `Answer in X s`, and model-switch lines in the terminal.
+  Press **G** to switch to Gemini (fast) yourself, or set a faster
   `ANTIGRAVITY_MODEL` slug such as `gemini-4-hydrogen-low`.
+- **App seems dead / hotkeys stop working:** check you did not quit with
+  F10 and are not paused (**Shift+P**). Unexpected errors are written to
+  `alt-snap-error.log` next to the script instead of crashing silently.
 - **Answer box off-screen:** it flips near edges automatically; if your
   second monitor is involved, capture on the main display first.
 

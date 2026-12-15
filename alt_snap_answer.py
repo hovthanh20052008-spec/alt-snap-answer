@@ -573,6 +573,12 @@ class HelpButton:
             padx=14, pady=10, bg="#1e1e2e", fg="#f5f5f5",
             font=("Consolas", 11),
         ).pack()
+        self.status = tk.Label(
+            self.panel, text="", justify="left", anchor="nw",
+            padx=14, pady=(0, 8), bg="#1e1e2e", fg="#a6e3a1",
+            font=("Segoe UI", 10, "bold"),
+        )
+        self.status.pack(anchor="w")
         row = tk.Frame(self.panel, bg="#1e1e2e")
         row.pack(padx=10, pady=(0, 10))
         for label, cmd in (
@@ -602,6 +608,18 @@ class HelpButton:
             self.panel.withdraw()
             self.panel_open = False
             return
+        mode = state.get("mode", MODE)
+        if mode == "antigravity":
+            slug = os.environ.get("ANTIGRAVITY_MODEL", "").strip()
+            name = f"Antigravity ({slug})" if slug else "Antigravity (mặc định)"
+        elif mode == "claude":
+            name = f"Claude ({CLAUDE_MODEL})"
+        else:
+            name = "Gemini Flash-Lite (nhanh)"
+        text = f"Đang dùng: {name}"
+        if state.get("paused"):
+            text += "  •  Đã tạm dừng"
+        self.status.configure(text=text)
         self.panel.deiconify()
         self.panel.update_idletasks()
         pw, ph = self.panel.winfo_reqwidth(), self.panel.winfo_reqheight()

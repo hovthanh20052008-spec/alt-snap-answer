@@ -575,10 +575,10 @@ class HelpButton:
         ).pack()
         self.status = tk.Label(
             self.panel, text="", justify="left", anchor="nw",
-            padx=14, pady=(0, 8), bg="#1e1e2e", fg="#a6e3a1",
+            padx=14, pady=0, bg="#1e1e2e", fg="#a6e3a1",
             font=("Segoe UI", 10, "bold"),
         )
-        self.status.pack(anchor="w")
+        self.status.pack(anchor="w", pady=(0, 8))
         row = tk.Frame(self.panel, bg="#1e1e2e")
         row.pack(padx=10, pady=(0, 10))
         for label, cmd in (

@@ -414,6 +414,7 @@ def start_listener():
         if char in ("p", "P") and alt_down_at[0] is None:
             state["paused"] = not state["paused"]
             x, y = cursor_pos()
+            ui_queue.put(("refresh_status",))  # panel updates live, no reopen
             ui_queue.put(("show", x, y,
                           "Paused" if state["paused"] else "Running",
                           2))
@@ -427,6 +428,7 @@ def start_listener():
             state["mode"] = ("antigravity" if state["mode"] == "gemini"
                              else "gemini")
             x, y = cursor_pos()
+            ui_queue.put(("refresh_status",))  # panel updates live, no reopen
             ui_queue.put(("show", x, y,
                           "Antigravity" if state["mode"] == "antigravity"
                           else "Gemini (fast)",
@@ -603,11 +605,7 @@ class HelpButton:
         self.toggle_panel(force_close=True)
         trigger_send()
 
-    def toggle_panel(self, force_close=False):
-        if self.panel_open or force_close:
-            self.panel.withdraw()
-            self.panel_open = False
-            return
+    def _status_text(self):
         mode = state.get("mode", MODE)
         if mode == "antigravity":
             slug = os.environ.get("ANTIGRAVITY_MODEL", "").strip()
@@ -619,14 +617,32 @@ class HelpButton:
         text = f"Using: {name}"
         if state.get("paused"):
             text += "  •  Paused"
-        self.status.configure(text=text)
-        self.panel.deiconify()
+        return text
+
+    def _place_panel(self):
         self.panel.update_idletasks()
         pw, ph = self.panel.winfo_reqwidth(), self.panel.winfo_reqheight()
         sw, sh = self.panel.winfo_screenwidth(), self.panel.winfo_screenheight()
         x = max(0, sw - pw - 16)          # bottom-right corner
         y = max(0, sh - ph - 56)          # above the taskbar
         self.panel.geometry(f"+{x}+{y}")
+
+    def refresh_status(self):
+        """G/P while the panel is open: update the Using line immediately,
+        without closing and reopening the panel."""
+        self.status.configure(text=self._status_text())
+        if self.panel_open:
+            self._place_panel()  # width may change with the model name
+            self.panel.lift()
+
+    def toggle_panel(self, force_close=False):
+        if self.panel_open or force_close:
+            self.panel.withdraw()
+            self.panel_open = False
+            return
+        self.status.configure(text=self._status_text())
+        self.panel.deiconify()
+        self._place_panel()
         self.panel.lift()
         self.panel_open = True
 
@@ -654,6 +670,8 @@ def main():
                     overlay.show(msg[1], msg[2], msg[3], msg[4])
                 elif msg[0] == "toggle_help":
                     help_button.toggle_visibility()
+                elif msg[0] == "refresh_status":
+                    help_button.refresh_status()
                 elif msg[0] == "dot":
                     overlay.show_dot(msg[1], msg[2])
                 elif msg[0] == "dot_hide":

@@ -50,7 +50,7 @@ MODE = os.environ.get("AI_MODE", "gemini").strip().lower()  # gemini | claude | 
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-5")
 GEMINI_MODEL = "gemini-3.5-flash-lite"    # primary: fast, high free quota, enough for simple questions
 FALLBACK_MODEL = "gemini-4-hydrogen"      # used if the primary model errors or is overloaded
-ANSWER_LANGUAGE = "same language as the screenshot"
+ANSWER_LANGUAGE = "same language as the screenshot; if Vietnamese, write full Vietnamese diacritics (có dấu)"
 MAX_ANSWER_WORDS = 40
 OVERLAY_SECONDS = 45          # auto-close the answer box after this
 MAX_BATCH_IMAGES = 10         # most captures saved before L sends them
@@ -333,7 +333,7 @@ def process_capture(p1, p2):
             if len(state["batch"]) >= MAX_BATCH_IMAGES:
                 ui_queue.put((
                     "show", x, y,
-                    "Full. L sends, Esc clears.",
+                    "Đã đầy. L gửi, Esc xóa.",
                     3,
                 ))
                 return
@@ -341,7 +341,7 @@ def process_capture(p1, p2):
             n = len(state["batch"])
             ui_queue.put((
                 "show", x, y,
-                f"Saved {n}",
+                f"Đã lưu {n}",
                 2,
             ))
         else:
@@ -354,7 +354,7 @@ def process_capture(p1, p2):
                 20,
             ))
     except Exception:  # capture failed: short toast only
-        ui_queue.put(("show", x, y, "Not saved", 2))
+        ui_queue.put(("show", x, y, "Chưa lưu được", 2))
     finally:
         state["busy"] = False
 
@@ -367,11 +367,11 @@ def process_send_batch():
         ui_queue.put(("hide",))  # no Thinking box: overlay appears only with the answer
         answer = ask_ai(images)
         state["batch"] = []  # clear only after a successful answer
-        ui_queue.put(("show", x, y, answer or "(empty answer)", OVERLAY_SECONDS))
+        ui_queue.put(("show", x, y, answer or "(đáp án trống)", OVERLAY_SECONDS))
     except Exception as exc:  # keep the batch so L can retry
         ui_queue.put((
             "show", x, y,
-            f"Error: {exc}\nBatch kept ({len(images)} image(s)): L retries, Esc clears.",
+            f"Lỗi: {exc}\nĐã giữ {len(images)} ảnh: L gửi lại, Esc xóa.",
             20,
         ))
     finally:
@@ -408,6 +408,7 @@ def start_listener():
             ui_queue.put(("hide",))  # M closes the answer box immediately
         elif key == keyboard.Key.esc:
             state["point1"] = None
+            ui_queue.put(("dot_hide",))
             if not state["busy"]:
                 state["batch"] = []  # Esc clears unsent captures
             ui_queue.put(("hide",))
@@ -429,13 +430,10 @@ def start_listener():
         pos = cursor_pos()
         if state["point1"] is None:
             state["point1"] = pos
-            ui_queue.put((
-                "show", pos[0], pos[1],
-                "Point 1",
-                3,
-            ))
+            ui_queue.put(("dot", pos[0], pos[1]))  # red dot marks corner 1
         else:
             p1, state["point1"] = state["point1"], None
+            ui_queue.put(("dot_hide",))
             state["busy"] = True
             threading.Thread(target=process_capture, args=(p1, pos), daemon=True).start()
 
@@ -463,6 +461,15 @@ class Overlay:
         self.label.pack()
         self.label.bind("<Button-1>", lambda _e: self.hide())
         self.win.withdraw()
+        # Small red dot marking corner 1 after the first Alt tap.
+        self.dot = tk.Toplevel(root)
+        self.dot.overrideredirect(True)
+        self.dot.attributes("-topmost", True)
+        canvas = tk.Canvas(self.dot, width=14, height=14,
+                           highlightthickness=0, bg="#ff3355")
+        canvas.pack()
+        canvas.create_oval(1, 1, 13, 13, fill="#ff3355", outline="white", width=2)
+        self.dot.withdraw()
         self._after_id = None
         self.visible = False
         self._follow_cursor()
@@ -499,6 +506,14 @@ class Overlay:
     def hide(self):
         self.visible = False
         self.win.withdraw()
+
+    def show_dot(self, x, y):
+        self.dot.geometry(f"14x14+{x - 7}+{y - 7}")
+        self.dot.deiconify()
+        self.dot.lift()
+
+    def hide_dot(self):
+        self.dot.withdraw()
 
 
 
@@ -643,6 +658,10 @@ def main():
                     overlay.show(msg[1], msg[2], msg[3], msg[4])
                 elif msg[0] == "toggle_help":
                     help_button.toggle_visibility()
+                elif msg[0] == "dot":
+                    overlay.show_dot(msg[1], msg[2])
+                elif msg[0] == "dot_hide":
+                    overlay.hide_dot()
                 elif msg[0] == "hide":
                     overlay.hide()
                 elif msg[0] == "quit":

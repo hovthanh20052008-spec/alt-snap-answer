@@ -44,7 +44,7 @@ screenshot, or share your API key.
 | **M** | Close the answer box **and** the help panel immediately |
 | **Esc** | Cancel corner 1 / clear the saved batch / close the answer box |
 | **Shift+P** | Pause / resume all hotkeys (except Shift+P, Shift+/, F10) — shows "Paused" / "Running"; plain `p` types normally |
-| **G** | Switch AI live: Gemini (fast) <-> Antigravity — shows which one you switched to |
+| **G** | Switch AI live, cycling Gemini -> OpenAI -> Antigravity — shows which one you switched to |
 | **Shift+/** | Show/hide the help panel at the bottom-right corner; the bottom line shows the current model, e.g. `Using: Gemini Flash-Lite (fast)`, and updates live when you press **G** or **Shift+P** — no need to close and reopen the panel. A second line shows today's API usage: requests and tokens used, plus estimated requests left today for Gemini's free tier (OpenAI/Claude credits live on their dashboards, so the panel shows usage only) |
 | **F10** | Quit |
 | Click answer box | Close it |

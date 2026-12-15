@@ -29,7 +29,7 @@ Controls:
   F10             quit
   Shift+/         show/hide the help panel at the bottom-right corner
   Shift+P         pause / resume all hotkeys (except Shift+P, Shift+/, F10)
-  G               switch AI: Gemini (fast) <-> Antigravity (agy)
+  G               switch AI: Gemini -> OpenAI -> Antigravity (cycle)
 
 While visible, the answer box follows the mouse cursor.
 
@@ -362,7 +362,7 @@ def ask_openai(png_list):
 
 
 def ask_ai(png_list):
-    mode = state.get("mode", MODE)  # G key switches gemini <-> antigravity live
+    mode = state.get("mode", MODE)  # G key cycles gemini -> openai -> antigravity live
     if mode == "openai":
         return ask_openai(png_list)
     if mode == "claude":
@@ -564,14 +564,14 @@ def start_listener():
         elif state["paused"]:
             return  # paused: Alt/L/M/G/Esc do nothing until Shift+P resumes
         elif char in ("g", "G") and alt_down_at[0] is None:
-            state["mode"] = ("antigravity" if state["mode"] == "gemini"
-                             else "gemini")
+            cycle = ["gemini", "openai", "antigravity"]
+            current = state["mode"] if state["mode"] in cycle else "gemini"
+            state["mode"] = cycle[(cycle.index(current) + 1) % len(cycle)]
+            labels = {"gemini": "Gemini (fast)", "openai": "OpenAI",
+                      "antigravity": "Antigravity"}
             x, y = cursor_pos()
             ui_queue.put(("refresh_status",))  # panel updates live, no reopen
-            ui_queue.put(("show", x, y,
-                          "Antigravity" if state["mode"] == "antigravity"
-                          else "Gemini (fast)",
-                          2))
+            ui_queue.put(("show", x, y, labels[state["mode"]], 2))
         elif char in ("m", "M") and alt_down_at[0] is None:
             ui_queue.put(("close_all",))  # M closes answer box AND help panel
         elif key == keyboard.Key.esc:
@@ -710,7 +710,7 @@ class HelpButton:
         "[Esc]          Clear saved images\n"
         "[Shift+/]       Show / hide this panel\n"
         "[Shift+P]      Pause / resume\n"
-        "[G]            Switch Gemini / Antigravity\n"
+        "[G]            Switch Gemini / OpenAI / Antigravity\n"
         "[F10]          Quit app"
     )
 

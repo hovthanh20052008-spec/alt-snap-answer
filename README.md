@@ -100,6 +100,15 @@ Gemini and Antigravity without restarting.
   Each call is a full agent run, so it is slower (around 10 seconds) and
   uses more Antigravity quota than Gemini mode. Press **G** to jump back
   to Gemini when Antigravity feels slow.
+- **`AI_MODE=openai`**: OpenAI API, called directly like Gemini, so it
+  is fast (a few seconds). Put `OPENAI_API_KEY=...` in `.env` (key from
+  https://platform.openai.com) and optionally
+  `OPENAI_MODEL=gpt-6-luna` (the cheapest current small model; set a
+  bigger model for harder questions). There is no free API tier:
+  normally you buy prepaid credit (minimum $5), **but ChatGPT Pro
+  includes monthly API credits** — claim them and link your Pro
+  subscription to your API organization, then the app spends those
+  credits instead of a card.
 - **`AI_MODE=claude`**: Claude API. Put `ANTHROPIC_API_KEY=...` in `.env`
   (key from https://console.anthropic.com) and optionally
   `CLAUDE_MODEL=claude-sonnet-4-5`. Claude API billing is separate from a

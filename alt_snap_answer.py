@@ -61,8 +61,9 @@ def _log_error(where):
 
 
 # ---------------------------------------------------------------- config
-MODE = os.environ.get("AI_MODE", "gemini").strip().lower()  # gemini | claude | antigravity; set AI_MODE in .env
+MODE = os.environ.get("AI_MODE", "gemini").strip().lower()  # gemini | openai | claude | antigravity; set AI_MODE in .env
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-5")
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6-luna")  # cheapest current small tier
 GEMINI_MODEL = "gemini-3.5-flash-lite"    # primary: fast, high free quota, enough for simple questions
 FALLBACK_MODEL = "gemini-4-hydrogen"      # used if the primary model errors or is overloaded
 ANSWER_LANGUAGE = ("Vietnamese question -> answer in Vietnamese with full diacritics (có dấu); "
@@ -122,17 +123,21 @@ def load_env_file():
 load_env_file()
 MODE = os.environ.get("AI_MODE", MODE).strip().lower()
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", CLAUDE_MODEL)
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", OPENAI_MODEL)
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
 if ANTHROPIC_API_KEY == "paste_your_key_here":
     ANTHROPIC_API_KEY = ""
+if OPENAI_API_KEY == "paste_your_key_here":
+    OPENAI_API_KEY = ""
 if GEMINI_API_KEY == "paste_your_key_here":
     GEMINI_API_KEY = ""
 
 ui_queue = queue.Queue()
 state = {"point1": None, "busy": False, "batch": [],
          "paused": False,
-         "mode": MODE if MODE in ("gemini", "antigravity", "claude") else "gemini"}
+         "mode": MODE if MODE in ("gemini", "openai", "antigravity", "claude") else "gemini"}
 
 
 # ---------------------------------------------------------------- helpers
@@ -260,8 +265,52 @@ def ask_claude(png_list):
     return "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
 
 
+def ask_openai(png_list):
+    """Send the batch to the OpenAI API (needs OPENAI_API_KEY in .env).
+
+    ChatGPT Pro includes monthly API credits that can be claimed and
+    linked to an API organization; otherwise the API is prepaid credit
+    (minimum $5), separate from a ChatGPT subscription.
+    """
+    if not OPENAI_API_KEY:
+        raise RuntimeError(
+            "No OPENAI_API_KEY yet. Create a key at platform.openai.com, "
+            "add OPENAI_API_KEY=... to .env, restart. ChatGPT Pro users: "
+            "claim the included monthly API credits first."
+        )
+    import requests
+
+    content = [{"type": "input_text", "text": AI_PROMPT}] + [
+        {"type": "input_image",
+         "image_url": "data:image/png;base64,"
+                      + base64.b64encode(png).decode("ascii")}
+        for png in png_list
+    ]
+    resp = requests.post(
+        "https://api.openai.com/v1/responses",
+        json={"model": OPENAI_MODEL, "max_output_tokens": 160,
+              "input": [{"role": "user", "content": content}]},
+        headers={"Authorization": f"Bearer {OPENAI_API_KEY}",
+                 "content-type": "application/json"},
+        timeout=MODEL_TIMEOUT,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"OpenAI API error {resp.status_code}: {resp.text[:200]}")
+    data = resp.json()
+    if data.get("output_text"):
+        return str(data["output_text"]).strip()
+    texts = []
+    for item in data.get("output", []):
+        for block in item.get("content", []):
+            if block.get("type") in ("output_text", "text"):
+                texts.append(block.get("text", ""))
+    return "".join(texts).strip()
+
+
 def ask_ai(png_list):
     mode = state.get("mode", MODE)  # G key switches gemini <-> antigravity live
+    if mode == "openai":
+        return ask_openai(png_list)
     if mode == "claude":
         return ask_claude(png_list)
     if mode == "antigravity":
@@ -368,7 +417,7 @@ def process_capture(p1, p2):
     x, y = p2
     try:
         png = capture_region(p1, p2)
-        if state.get("mode", MODE) in ("gemini", "claude", "antigravity"):
+        if state.get("mode", MODE) in ("gemini", "openai", "claude", "antigravity"):
             if len(state["batch"]) >= MAX_BATCH_IMAGES:
                 ui_queue.put((
                     "show", x, y,
@@ -657,6 +706,8 @@ class HelpButton:
         if mode == "antigravity":
             slug = os.environ.get("ANTIGRAVITY_MODEL", "").strip()
             name = f"Antigravity ({slug})" if slug else "Antigravity (default)"
+        elif mode == "openai":
+            name = f"OpenAI ({OPENAI_MODEL})"
         elif mode == "claude":
             name = f"Claude ({CLAUDE_MODEL})"
         else:
@@ -698,6 +749,8 @@ def main():
     print("Alt-Alt saves a capture to the batch (repeat for more). L sends all saved images to the AI. Answer follows the mouse; M closes it, Esc clears, F10 quits.")
     if MODE == "gemini" and not GEMINI_API_KEY:
         print("WARNING: no GEMINI_API_KEY in .env yet.")
+    if MODE == "openai" and not OPENAI_API_KEY:
+        print("WARNING: no OPENAI_API_KEY in .env yet.")
     if MODE == "claude" and not ANTHROPIC_API_KEY:
         print("WARNING: no ANTHROPIC_API_KEY in .env yet.")
         print("Free key: https://aistudio.google.com/apikey")

@@ -341,7 +341,7 @@ def process_capture(p1, p2):
             if len(state["batch"]) >= MAX_BATCH_IMAGES:
                 ui_queue.put((
                     "show", x, y,
-                    "Đã đầy. L gửi, Esc xóa.",
+                    "Full. L sends, Esc clears.",
                     3,
                 ))
                 return
@@ -349,7 +349,7 @@ def process_capture(p1, p2):
             n = len(state["batch"])
             ui_queue.put((
                 "show", x, y,
-                f"Đã lưu {n}",
+                f"Saved {n}",
                 2,
             ))
         else:
@@ -362,7 +362,7 @@ def process_capture(p1, p2):
                 20,
             ))
     except Exception:  # capture failed: short toast only
-        ui_queue.put(("show", x, y, "Chưa lưu được", 2))
+        ui_queue.put(("show", x, y, "Not saved", 2))
     finally:
         state["busy"] = False
 
@@ -375,11 +375,11 @@ def process_send_batch():
         ui_queue.put(("hide",))  # no Thinking box: overlay appears only with the answer
         answer = ask_ai(images)
         state["batch"] = []  # clear only after a successful answer
-        ui_queue.put(("show", x, y, answer or "(đáp án trống)", OVERLAY_SECONDS))
+        ui_queue.put(("show", x, y, answer or "(empty answer)", OVERLAY_SECONDS))
     except Exception as exc:  # keep the batch so L can retry
         ui_queue.put((
             "show", x, y,
-            f"Lỗi: {exc}\nĐã giữ {len(images)} ảnh: L gửi lại, Esc xóa.",
+            f"Error: {exc}\nKept {len(images)} image(s): L retries, Esc clears.",
             20,
         ))
     finally:
@@ -415,7 +415,7 @@ def start_listener():
             state["paused"] = not state["paused"]
             x, y = cursor_pos()
             ui_queue.put(("show", x, y,
-                          "Đã tạm dừng" if state["paused"] else "Đang chạy",
+                          "Paused" if state["paused"] else "Running",
                           2))
         elif char == "?" and alt_down_at[0] is None:
             ui_queue.put(("toggle_help",))  # Shift+/ shows/hides the panel directly
@@ -429,7 +429,7 @@ def start_listener():
             x, y = cursor_pos()
             ui_queue.put(("show", x, y,
                           "Antigravity" if state["mode"] == "antigravity"
-                          else "Gemini (nhanh)",
+                          else "Gemini (fast)",
                           2))
         elif char in ("m", "M") and alt_down_at[0] is None:
             ui_queue.put(("hide",))  # M closes the answer box immediately
@@ -551,14 +551,14 @@ class HelpButton:
     """
 
     HELP_TEXT = (
-        "[Alt]-[Alt]   Chụp / lưu ảnh\n"
-        "[L]            Gửi tất cả cho AI\n"
-        "[M]            Tắt khung đáp án\n"
-        "[Esc]          Xóa ảnh đã lưu\n"
-        "[Shift+/]       Ẩn / hiện bảng này\n"
-        "[P]            Tạm dừng / tiếp tục\n"
-        "[G]            Đổi Gemini / Antigravity\n"
-        "[F10]          Thoát app"
+        "[Alt]-[Alt]   Capture / save image\n"
+        "[L]            Send all to AI\n"
+        "[M]            Close answer box\n"
+        "[Esc]          Clear saved images\n"
+        "[Shift+/]       Show / hide this panel\n"
+        "[P]            Pause / resume\n"
+        "[G]            Switch Gemini / Antigravity\n"
+        "[F10]          Quit app"
     )
 
     def __init__(self, root, overlay):
@@ -582,9 +582,9 @@ class HelpButton:
         row = tk.Frame(self.panel, bg="#1e1e2e")
         row.pack(padx=10, pady=(0, 10))
         for label, cmd in (
-            ("Gửi [L]", self._send),
-            ("Tắt khung [M]", self.overlay.hide),
-            ("Thoát [F10]", self.root.destroy),
+            ("Send [L]", self._send),
+            ("Close [M]", self.overlay.hide),
+            ("Quit [F10]", self.root.destroy),
         ):
             tk.Button(
                 row, text=label, command=cmd, cursor="hand2",
@@ -611,14 +611,14 @@ class HelpButton:
         mode = state.get("mode", MODE)
         if mode == "antigravity":
             slug = os.environ.get("ANTIGRAVITY_MODEL", "").strip()
-            name = f"Antigravity ({slug})" if slug else "Antigravity (mặc định)"
+            name = f"Antigravity ({slug})" if slug else "Antigravity (default)"
         elif mode == "claude":
             name = f"Claude ({CLAUDE_MODEL})"
         else:
-            name = "Gemini Flash-Lite (nhanh)"
-        text = f"Đang dùng: {name}"
+            name = "Gemini Flash-Lite (fast)"
+        text = f"Using: {name}"
         if state.get("paused"):
-            text += "  •  Đã tạm dừng"
+            text += "  •  Paused"
         self.status.configure(text=text)
         self.panel.deiconify()
         self.panel.update_idletasks()

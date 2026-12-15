@@ -27,7 +27,7 @@ Controls:
   M               close the answer box immediately
   Esc             cancel point 1 / clear the saved batch / close the box
   F10             quit
-  Shift+/         show/hide the ? help button (click it for key symbols)
+  Ctrl+/          show/hide the help panel at the bottom-right corner
 
 While visible, the answer box follows the mouse cursor.
 
@@ -282,6 +282,7 @@ def ask_antigravity(png_list):
             cmd += ["--model", model]
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         proc = subprocess.run(cmd, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace",
                               timeout=200, creationflags=creationflags)
     if proc.returncode != 0:
         raise RuntimeError(f"agy failed: {(proc.stderr or proc.stdout)[:200]}")
@@ -381,7 +382,7 @@ def process_send_batch():
 
 
 def trigger_send():
-    """Send the saved batch (L key or the ? panel's Send button)."""
+    """Send the saved batch (L key or the panel's Send button)."""
     if state["busy"] or not state["batch"]:
         return
     state["busy"] = True
@@ -394,8 +395,16 @@ def start_listener():
 
     alt_down_at = [None]
     alt_combo = [False]  # another key was pressed while Alt was held
+    ctrl_down = [False]
 
     def on_press(key):
+        if key in (keyboard.Key.ctrl_l, keyboard.Key.ctrl_r, keyboard.Key.ctrl):
+            ctrl_down[0] = True
+            return
+        if ctrl_down[0] and (getattr(key, "vk", None) == 191
+                             or getattr(key, "char", None) in ("/", "\x1f")):
+            ui_queue.put(("toggle_help",))  # Ctrl+/ shows/hides the panel
+            return
         if key in (keyboard.Key.alt_l, keyboard.Key.alt_r, keyboard.Key.alt):
             if alt_down_at[0] is None:
                 alt_down_at[0] = time.time()
@@ -404,8 +413,8 @@ def start_listener():
         if alt_down_at[0] is not None:
             alt_combo[0] = True  # e.g. Alt+Tab -> not a tap
 
-        if getattr(key, "char", None) == "?" and alt_down_at[0] is None:
-            ui_queue.put(("toggle_help",))  # Shift+/ shows/hides the ? button
+        if False:
+            pass
         elif getattr(key, "char", None) in ("m", "M") and alt_down_at[0] is None:
             ui_queue.put(("hide",))  # M closes the answer box immediately
         elif key == keyboard.Key.esc:
@@ -420,6 +429,9 @@ def start_listener():
             ui_queue.put(("quit",))
 
     def on_release(key):
+        if key in (keyboard.Key.ctrl_l, keyboard.Key.ctrl_r, keyboard.Key.ctrl):
+            ctrl_down[0] = False
+            return
         if key not in (keyboard.Key.alt_l, keyboard.Key.alt_r, keyboard.Key.alt):
             return
         started, combo = alt_down_at[0], alt_combo[0]
@@ -520,11 +532,11 @@ class Overlay:
 
 
 class HelpButton:
-    """Floating ? button, hidden until Shift+/: click for key symbols.
+    """Help panel at the bottom-right corner, toggled directly by Ctrl+/.
 
     Panel shows: Alt-Alt capture/save, L send, M close answer,
-    Esc clear saved images, F10 quit — plus clickable Send/Close/Quit.
-    Drag the ? to move it; a plain click toggles the panel.
+    Esc clear saved images, F10 quit, Ctrl+/ hide panel — plus
+    clickable Send/Close/Quit buttons. No ? button to click first.
     """
 
     HELP_TEXT = (
@@ -532,30 +544,13 @@ class HelpButton:
         "[L]            Gửi tất cả cho AI\n"
         "[M]            Tắt khung đáp án\n"
         "[Esc]          Xóa ảnh đã lưu\n"
+        "[Ctrl+/]       Ẩn / hiện bảng này\n"
         "[F10]          Thoát app"
     )
 
     def __init__(self, root, overlay):
         self.root = root
         self.overlay = overlay
-        self.win = tk.Toplevel(root)
-        self.win.overrideredirect(True)
-        self.win.attributes("-topmost", True)
-        self.win.configure(bg="#1e1e2e")
-        self.btn = tk.Label(
-            self.win, text="?", width=2, height=1,
-            bg="#1e1e2e", fg="#f5f5f5", font=("Segoe UI", 16, "bold"),
-            cursor="hand2",
-        )
-        self.btn.pack()
-        sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
-        self.win.geometry(f"+{sw - 64}+{sh - 110}")  # bottom-right, above taskbar
-        self._press = None
-        self._moved = False
-        self.btn.bind("<ButtonPress-1>", self._on_press)
-        self.btn.bind("<B1-Motion>", self._on_drag)
-        self.btn.bind("<ButtonRelease-1>", self._on_release)
-
         self.panel = tk.Toplevel(root)
         self.panel.overrideredirect(True)
         self.panel.attributes("-topmost", True)
@@ -578,21 +573,12 @@ class HelpButton:
                 activeforeground="#ffffff", relief="flat",
                 font=("Segoe UI", 10), padx=8, pady=4,
             ).pack(side="left", padx=3)
-        self.panel.withdraw()
+        self.panel.withdraw()  # hidden until Ctrl+/ is pressed
         self.panel_open = False
-        self.visible = False
-        self.win.withdraw()  # hidden until Shift+/ is pressed
 
     def toggle_visibility(self):
-        """Shift+/: show the ? button, or hide button + panel."""
-        if self.visible:
-            self.toggle_panel(force_close=True)
-            self.win.withdraw()
-            self.visible = False
-        else:
-            self.win.deiconify()
-            self.win.lift()
-            self.visible = True
+        """Ctrl+/: show the panel at the bottom-right, or hide it."""
+        self.toggle_panel()
 
     def _send(self):
         self.toggle_panel(force_close=True)
@@ -606,35 +592,12 @@ class HelpButton:
         self.panel.deiconify()
         self.panel.update_idletasks()
         pw, ph = self.panel.winfo_reqwidth(), self.panel.winfo_reqheight()
-        bx, by = self.win.winfo_x(), self.win.winfo_y()
-        sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
-        x = max(0, min(bx - pw + 40, sw - pw))
-        y = max(0, min(by - ph - 8, sh - ph))
+        sw, sh = self.panel.winfo_screenwidth(), self.panel.winfo_screenheight()
+        x = max(0, sw - pw - 16)          # bottom-right corner
+        y = max(0, sh - ph - 56)          # above the taskbar
         self.panel.geometry(f"+{x}+{y}")
         self.panel.lift()
         self.panel_open = True
-
-    def _on_press(self, event):
-        self._press = (event.x_root - self.win.winfo_x(),
-                       event.y_root - self.win.winfo_y())
-        self._moved = False
-
-    def _on_drag(self, event):
-        if self._press is None:
-            return
-        x = event.x_root - self._press[0]
-        y = event.y_root - self._press[1]
-        if abs(x - self.win.winfo_x()) + abs(y - self.win.winfo_y()) > 4:
-            self._moved = True
-        self.win.geometry(f"+{x}+{y}")
-        if self.panel_open:
-            self.toggle_panel(force_close=True)
-
-    def _on_release(self, _event):
-        if not self._moved:
-            self.toggle_panel()
-        self._press = None
-
 
 def main():
     print(f"Alt Snap Answer running in '{MODE}' mode.")
@@ -649,7 +612,7 @@ def main():
     root = tk.Tk()
     root.withdraw()
     overlay = Overlay(root)
-    help_button = HelpButton(root, overlay)  # ? button, Shift+/ toggles it
+    help_button = HelpButton(root, overlay)  # Ctrl+/ toggles the panel
     start_listener()
 
     def poll():

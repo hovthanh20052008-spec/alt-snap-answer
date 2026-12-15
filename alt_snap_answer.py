@@ -434,7 +434,7 @@ def start_listener():
                           else "Gemini (fast)",
                           2))
         elif char in ("m", "M") and alt_down_at[0] is None:
-            ui_queue.put(("hide",))  # M closes the answer box immediately
+            ui_queue.put(("close_all",))  # M closes answer box AND help panel
         elif key == keyboard.Key.esc:
             state["point1"] = None
             ui_queue.put(("dot_hide",))
@@ -585,7 +585,7 @@ class HelpButton:
         row.pack(padx=10, pady=(0, 10))
         for label, cmd in (
             ("Send [L]", self._send),
-            ("Close [M]", self.overlay.hide),
+            ("Close [M]", lambda: (self.overlay.hide(), self.toggle_panel(force_close=True))),
             ("Quit [F10]", self.root.destroy),
         ):
             tk.Button(
@@ -672,6 +672,9 @@ def main():
                     help_button.toggle_visibility()
                 elif msg[0] == "refresh_status":
                     help_button.refresh_status()
+                elif msg[0] == "close_all":
+                    overlay.hide()
+                    help_button.toggle_panel(force_close=True)
                 elif msg[0] == "dot":
                     overlay.show_dot(msg[1], msg[2])
                 elif msg[0] == "dot_hide":

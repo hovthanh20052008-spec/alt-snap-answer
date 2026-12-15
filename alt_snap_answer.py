@@ -92,6 +92,17 @@ AI_PROMPT = (
     "If the screenshots contain no clear question, say in one short line what they show."
 )
 
+AI_PROMPT_LONG = (
+    "Look at these screenshots in order (image 1, image 2, ...). Together they show "
+    "one question or problem, possibly split across screens. Answer it using all of them. "
+    f"Reply in the {ANSWER_LANGUAGE}. Give a full, deep answer: start with the direct "
+    "answer, then explain the reasoning step by step, cover edge cases, and for code or "
+    "errors show the complete fix with a brief explanation. For multiple choice, name the "
+    "correct choice(s) first, then explain why each is right and why the others are wrong. "
+    "Use short paragraphs or a simple list. No introduction, no restating the question. "
+    "Aim for completeness over brevity, but stay focused on what the screenshots ask."
+)
+
 BASE_DIR = Path(__file__).resolve().parent
 CAPTURE_DIR = BASE_DIR / "captures"
 
@@ -140,9 +151,17 @@ SIZES = [  # press 0 to cycle: small (tight) -> medium -> large
     {"name": "Medium", "answer": 11, "panel": 9, "pad": 8, "wrap": 340},
     {"name": "Large", "answer": 14, "panel": 12, "pad": 12, "wrap": 440},
 ]
-state = {"point1": None, "busy": False, "batch": [], "size": 0,
+state = {"point1": None, "busy": False, "batch": [], "size": 0, "answer_mode": "short",
          "paused": False,
          "mode": MODE if MODE in ("gemini", "openai", "antigravity", "claude") else "gemini"}
+
+
+def current_prompt():
+    return AI_PROMPT_LONG if state.get("answer_mode") == "long" else AI_PROMPT
+
+
+def max_answer_tokens():
+    return 900 if state.get("answer_mode") == "long" else 160
 
 # ------------------------------------------------------------- usage log
 # Local daily counter per API mode, shown in the Shift+/ panel. The APIs
@@ -274,7 +293,7 @@ def ask_gemini(png_list):
 
     payload = {
         "contents": [{
-            "parts": [{"text": AI_PROMPT}] + [
+            "parts": [{"text": current_prompt()}] + [
                 {"inline_data": {
                     "mime_type": "image/png",
                     "data": base64.b64encode(png).decode("ascii"),
@@ -282,7 +301,7 @@ def ask_gemini(png_list):
                 for png in png_list
             ]
         }],
-        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 160},
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": max_answer_tokens()},
     }
     last_error = None
     for model in (GEMINI_MODEL, FALLBACK_MODEL):
@@ -331,10 +350,10 @@ def ask_claude(png_list):
             "data": base64.b64encode(png).decode("ascii"),
         }}
         for png in png_list
-    ] + [{"type": "text", "text": AI_PROMPT}]
+    ] + [{"type": "text", "text": current_prompt()}]
     resp = requests.post(
         "https://api.anthropic.com/v1/messages",
-        json={"model": CLAUDE_MODEL, "max_tokens": 160,
+        json={"model": CLAUDE_MODEL, "max_tokens": max_answer_tokens(),
               "messages": [{"role": "user", "content": content}]},
         headers={"x-api-key": ANTHROPIC_API_KEY,
                  "anthropic-version": "2023-06-01",
@@ -366,7 +385,7 @@ def ask_openai(png_list):
         )
     import requests
 
-    content = [{"type": "input_text", "text": AI_PROMPT}] + [
+    content = [{"type": "input_text", "text": current_prompt()}] + [
         {"type": "input_image",
          "image_url": "data:image/png;base64,"
                       + base64.b64encode(png).decode("ascii")}
@@ -374,7 +393,7 @@ def ask_openai(png_list):
     ]
     resp = requests.post(
         "https://api.openai.com/v1/responses",
-        json={"model": OPENAI_MODEL, "max_output_tokens": 160,
+        json={"model": OPENAI_MODEL, "max_output_tokens": max_answer_tokens(),
               "input": [{"role": "user", "content": content}]},
         headers={"Authorization": f"Bearer {OPENAI_API_KEY}",
                  "content-type": "application/json"},
@@ -440,7 +459,7 @@ def ask_antigravity(png_list):
             paths.append(str(path))
         prompt = (
             "Look at these image files in order: " + ", ".join(paths) + ". "
-            "Do not run shell commands and do not edit files. " + AI_PROMPT
+            "Do not run shell commands and do not edit files. " + current_prompt()
         )
         cmd = [agy, "-p", prompt, "--mode", "plan",
                "--output-format", "json", "--print-timeout", f"{MODEL_TIMEOUT}s"]
@@ -595,6 +614,14 @@ def start_listener():
             ui_queue.put(("show", x, y,
                           "Paused" if state["paused"] else "Running",
                           2))
+        elif char == "9" and alt_down_at[0] is None:
+            state["answer_mode"] = ("long" if state.get("answer_mode") == "short"
+                                    else "short")
+            ui_queue.put(("refresh_status",))
+            x, y = cursor_pos()
+            ui_queue.put(("show", x, y,
+                          "Answer: Long (deep)" if state["answer_mode"] == "long"
+                          else "Answer: Short", 2))
         elif char == "0" and alt_down_at[0] is None:
             state["size"] = (state.get("size", 0) + 1) % len(SIZES)
             ui_queue.put(("resize",))
@@ -756,7 +783,7 @@ class HelpButton:
         "Alt x2 Capture    L Send\n"
         "M Close           Esc Clear\n"
         "Shift+/ Panel     Shift+P Pause\n"
-        "G Switch AI  0 Size  F10 Quit"
+        "G Switch  9 Short/Long  0 Size"
     )
 
     def __init__(self, root, overlay):
@@ -827,7 +854,7 @@ class HelpButton:
             name = f"Claude ({CLAUDE_MODEL})"
         else:
             name = "Gemini Flash-Lite (fast)"
-        text = f"Using: {name}"
+        text = f"Using: {name}  \u2022  {state.get('answer_mode', 'short').title()} answer"
         if state.get("paused"):
             text += "  •  Paused"
         return text + "\n" + usage_line(mode)

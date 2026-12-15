@@ -36,6 +36,43 @@ questions, line 1 is only the correct choice identifiers — labels as shown
 (checkboxes/radio buttons, numbered top to bottom). Line 2 adds just a few
 keywords (max 8 words), never the full option text.
 
+## Choose the answering AI: Gemini, Claude, or Antigravity
+
+Set `AI_MODE` in `.env`:
+
+- `AI_MODE=gemini` (default): Gemini API, free-tier key from
+  https://aistudio.google.com/apikey in `GEMINI_API_KEY`.
+- `AI_MODE=claude`: Claude API. Put `ANTHROPIC_API_KEY=...` in `.env`
+  (key from https://console.anthropic.com) and optionally
+  `CLAUDE_MODEL=claude-sonnet-4-5`. Claude API billing is separate from
+  a Claude chat subscription; there is no free tier like Gemini's.
+- `AI_MODE=antigravity`: manual mode. Alt-Alt copies the screenshot to
+  the clipboard; you paste it into the Antigravity agent chat yourself.
+  Antigravity has no public API, so no script can send it a picture and
+  read the answer back into the overlay automatically.
+
+Your `.env` with real keys stays on your machine only: `.gitignore`
+blocks it from GitHub. Only the empty `.env.example` template is shared.
+
+## Linux
+
+```bash
+git clone https://github.com/hovthanh20052008-spec/alt-snap-answer.git
+cd alt-snap-answer
+cp .env.example .env   # then paste your API key into .env
+./run.sh
+```
+
+`run.sh` creates `.venv`, installs `requirements.txt`, and starts the app.
+You also need Tkinter (`sudo apt install python3-tk` on Debian/Ubuntu).
+For Antigravity clipboard mode install `xclip` (X11) or `wl-clipboard`
+(Wayland).
+
+**X11 vs Wayland:** global Alt/L/M hotkeys, screenshots, and cursor
+tracking work on X11. Wayland compositors usually block global hotkeys
+and screen capture for ordinary apps, so on Wayland the hotkeys may not
+fire; log into an X11 session if Alt-Alt does nothing.
+
 ## Controls
 
 | Action | What happens |

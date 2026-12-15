@@ -5,8 +5,8 @@ Tap Alt (alone, like a click) at one corner of what you want to ask about.
 Move the cursor to the opposite corner and tap Alt again.
 The script screenshots that rectangle and:
 
-  MODE "gemini" (default, no tab switching)
-                     -> sends the picture to the Gemini API in the
+  MODE "gemini" (default, no tab switching) or "claude"
+                     -> sends the picture to the Gemini or Claude API in the
                         background and shows a mini answer in a small
                         box directly below your cursor, on the same
                         screen. You never leave the app you are in.
@@ -42,7 +42,8 @@ import tkinter as tk
 from pathlib import Path
 
 # ---------------------------------------------------------------- config
-MODE = "gemini"               # "gemini" = answer below cursor, no tab switching
+MODE = os.environ.get("AI_MODE", "gemini").strip().lower()  # gemini | claude | antigravity; set AI_MODE in .env
+CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-5")
 GEMINI_MODEL = "gemini-3.5-flash-lite"    # primary: fast, high free quota, enough for simple questions
 FALLBACK_MODEL = "gemini-4-hydrogen"      # used if the primary model errors or is overloaded
 ANSWER_LANGUAGE = "same language as the screenshot"
@@ -97,7 +98,12 @@ def load_env_file():
 
 
 load_env_file()
+MODE = os.environ.get("AI_MODE", MODE).strip().lower()
+CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", CLAUDE_MODEL)
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+if ANTHROPIC_API_KEY == "paste_your_key_here":
+    ANTHROPIC_API_KEY = ""
 if GEMINI_API_KEY == "paste_your_key_here":
     GEMINI_API_KEY = ""
 
@@ -191,10 +197,61 @@ def ask_gemini(png_list):
     raise RuntimeError(last_error)
 
 
+
+def ask_claude(png_list):
+    """Send the batch to the Claude API (needs ANTHROPIC_API_KEY in .env)."""
+    if not ANTHROPIC_API_KEY:
+        raise RuntimeError(
+            "No ANTHROPIC_API_KEY yet. Get a key at console.anthropic.com, "
+            "add ANTHROPIC_API_KEY=... and AI_MODE=claude to .env, then restart. "
+            "Claude API billing is separate from a Claude chat subscription."
+        )
+    import requests
+
+    content = [
+        {"type": "image", "source": {
+            "type": "base64", "media_type": "image/png",
+            "data": base64.b64encode(png).decode("ascii"),
+        }}
+        for png in png_list
+    ] + [{"type": "text", "text": AI_PROMPT}]
+    resp = requests.post(
+        "https://api.anthropic.com/v1/messages",
+        json={"model": CLAUDE_MODEL, "max_tokens": 160,
+              "messages": [{"role": "user", "content": content}]},
+        headers={"x-api-key": ANTHROPIC_API_KEY,
+                 "anthropic-version": "2023-06-01",
+                 "content-type": "application/json"},
+        timeout=60,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"Claude API error {resp.status_code}: {resp.text[:200]}")
+    blocks = resp.json().get("content", [])
+    return "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+
+
+def ask_ai(png_list):
+    if MODE == "claude":
+        return ask_claude(png_list)
+    return ask_gemini(png_list)
+
+
 def copy_image_to_clipboard(png_bytes):
-    """Windows: put the screenshot on the clipboard for Ctrl+V in Antigravity."""
+    """Put the screenshot on the clipboard for Ctrl+V in Antigravity."""
+    if sys.platform.startswith("linux"):
+        import shutil
+        import subprocess
+        # Wayland: wl-copy; X11: xclip. Install with your package manager.
+        if shutil.which("wl-copy"):
+            subprocess.run(["wl-copy", "--type", "image/png"], input=png_bytes, check=True)
+            return
+        if shutil.which("xclip"):
+            subprocess.run(["xclip", "-selection", "clipboard", "-t", "image/png"],
+                           input=png_bytes, check=True)
+            return
+        raise RuntimeError("Install wl-clipboard (Wayland) or xclip (X11) for clipboard mode.")
     if sys.platform != "win32":
-        raise RuntimeError("Clipboard mode is Windows-only in this script.")
+        raise RuntimeError("Clipboard mode supports Windows and Linux in this script.")
     import win32clipboard
     from PIL import Image
 
@@ -216,7 +273,7 @@ def process_capture(p1, p2):
     x, y = p2
     try:
         png = capture_region(p1, p2)
-        if MODE == "gemini":
+        if MODE in ("gemini", "claude"):
             if len(state["batch"]) >= MAX_BATCH_IMAGES:
                 ui_queue.put((
                     "show", x, y,
@@ -252,7 +309,7 @@ def process_send_batch():
     images = list(state["batch"])
     try:
         ui_queue.put(("hide",))  # no Thinking box: overlay appears only with the answer
-        answer = ask_gemini(images)
+        answer = ask_ai(images)
         state["batch"] = []  # clear only after a successful answer
         ui_queue.put(("show", x, y, answer or "(empty answer)", OVERLAY_SECONDS))
     except Exception as exc:  # keep the batch so L can retry
@@ -511,6 +568,8 @@ def main():
     print("Alt-Alt saves a capture to the batch (repeat for more). L sends all saved images to the AI. Answer follows the mouse; M closes it, Esc clears, F10 quits.")
     if MODE == "gemini" and not GEMINI_API_KEY:
         print("WARNING: no GEMINI_API_KEY in .env yet.")
+    if MODE == "claude" and not ANTHROPIC_API_KEY:
+        print("WARNING: no ANTHROPIC_API_KEY in .env yet.")
         print("Free key: https://aistudio.google.com/apikey")
         print("Rename .env.example to .env, paste the key, restart.")
 

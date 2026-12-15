@@ -28,7 +28,7 @@ Controls:
   Esc             cancel point 1 / clear the saved batch / close the box
   F10             quit
   Shift+/         show/hide the help panel at the bottom-right corner
-  P               pause / resume all hotkeys (except P, Shift+/, F10)
+  Shift+P         pause / resume all hotkeys (except Shift+P, Shift+/, F10)
   G               switch AI: Gemini (fast) <-> Antigravity (agy)
 
 While visible, the answer box follows the mouse cursor.
@@ -45,7 +45,20 @@ import sys
 import threading
 import time
 import tkinter as tk
+import traceback
 from pathlib import Path
+
+def _log_error(where):
+    """Append the current traceback to alt-snap-error.log next to the script."""
+    try:
+        log = Path(__file__).with_name("alt-snap-error.log")
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] {where}\n")
+            fh.write(traceback.format_exc())
+    except Exception:
+        pass
+    traceback.print_exc()
+
 
 # ---------------------------------------------------------------- config
 MODE = os.environ.get("AI_MODE", "gemini").strip().lower()  # gemini | claude | antigravity; set AI_MODE in .env
@@ -149,7 +162,7 @@ def capture_region(p1, p2):
     if width < 20 or height < 20:
         raise ValueError("Region too small. Move further between the two Alt taps.")
 
-    with mss.mss() as sct:
+    with getattr(mss, "MSS", mss.mss)() as sct:  # mss.MSS is the current name
         shot = sct.grab({"left": left, "top": top, "width": width, "height": height})
     img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
 
@@ -195,7 +208,7 @@ def ask_gemini(png_list):
             url,
             json=payload,
             headers={"x-goog-api-key": GEMINI_API_KEY},
-            timeout=60,
+            timeout=25,
         )
         if resp.status_code == 200:
             data = resp.json()
@@ -232,7 +245,7 @@ def ask_claude(png_list):
         headers={"x-api-key": ANTHROPIC_API_KEY,
                  "anthropic-version": "2023-06-01",
                  "content-type": "application/json"},
-        timeout=60,
+        timeout=25,
     )
     if resp.status_code != 200:
         raise RuntimeError(f"Claude API error {resp.status_code}: {resp.text[:200]}")
@@ -371,12 +384,16 @@ def process_send_batch():
     """L: send every saved image in ONE Gemini request, answer below cursor."""
     x, y = cursor_pos()
     images = list(state["batch"])
+    started = time.time()
+    print(f"Sending {len(images)} image(s) via {state.get('mode', MODE)}...", flush=True)
     try:
         ui_queue.put(("hide",))  # no Thinking box: overlay appears only with the answer
         answer = ask_ai(images)
+        print(f"Answer in {time.time() - started:.1f}s", flush=True)
         state["batch"] = []  # clear only after a successful answer
         ui_queue.put(("show", x, y, answer or "(empty answer)", OVERLAY_SECONDS))
     except Exception as exc:  # keep the batch so L can retry
+        print(f"Send failed after {time.time() - started:.1f}s: {exc}", flush=True)
         ui_queue.put((
             "show", x, y,
             f"Error: {exc}\nKept {len(images)} image(s): L retries, Esc clears.",
@@ -401,7 +418,7 @@ def start_listener():
     alt_down_at = [None]
     alt_combo = [False]  # another key was pressed while Alt was held
 
-    def on_press(key):
+    def _on_press(key):
         if key in (keyboard.Key.alt_l, keyboard.Key.alt_r, keyboard.Key.alt):
             if alt_down_at[0] is None:
                 alt_down_at[0] = time.time()
@@ -411,7 +428,7 @@ def start_listener():
             alt_combo[0] = True  # e.g. Alt+Tab -> not a tap
 
         char = getattr(key, "char", None)
-        if char in ("p", "P") and alt_down_at[0] is None:
+        if char == "P" and alt_down_at[0] is None:  # Shift+P only; plain p types normally
             state["paused"] = not state["paused"]
             x, y = cursor_pos()
             ui_queue.put(("refresh_status",))  # panel updates live, no reopen
@@ -423,7 +440,7 @@ def start_listener():
         elif key == keyboard.Key.f10:
             ui_queue.put(("quit",))
         elif state["paused"]:
-            return  # paused: Alt/L/M/G/Esc do nothing until P resumes
+            return  # paused: Alt/L/M/G/Esc do nothing until Shift+P resumes
         elif char in ("g", "G") and alt_down_at[0] is None:
             state["mode"] = ("antigravity" if state["mode"] == "gemini"
                              else "gemini")
@@ -444,7 +461,7 @@ def start_listener():
         elif char in ("l", "L") and alt_down_at[0] is None:
             trigger_send()  # typing l with nothing saved: trigger_send does nothing
 
-    def on_release(key):
+    def _on_release(key):
         if key not in (keyboard.Key.alt_l, keyboard.Key.alt_r, keyboard.Key.alt):
             return
         started, combo = alt_down_at[0], alt_combo[0]
@@ -463,6 +480,18 @@ def start_listener():
             ui_queue.put(("dot_hide",))
             state["busy"] = True
             threading.Thread(target=process_capture, args=(p1, pos), daemon=True).start()
+
+    def on_press(key):
+        try:
+            _on_press(key)
+        except Exception:
+            _log_error("hotkey press")
+
+    def on_release(key):
+        try:
+            _on_release(key)
+        except Exception:
+            _log_error("hotkey release")
 
     listener = keyboard.Listener(on_press=on_press, on_release=on_release)
     listener.daemon = True
@@ -558,7 +587,7 @@ class HelpButton:
         "[M]            Close answer box\n"
         "[Esc]          Clear saved images\n"
         "[Shift+/]       Show / hide this panel\n"
-        "[P]            Pause / resume\n"
+        "[Shift+P]      Pause / resume\n"
         "[G]            Switch Gemini / Antigravity\n"
         "[F10]          Quit app"
     )
@@ -686,6 +715,8 @@ def main():
                     return
         except queue.Empty:
             pass
+        except Exception:
+            _log_error("ui poll")
         root.after(50, poll)
 
     poll()

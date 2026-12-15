@@ -43,7 +43,7 @@ screenshot, or share your API key.
 | **L** | Send ALL saved images to the AI in one request; answer appears below the cursor |
 | **M** | Close the answer box immediately |
 | **Esc** | Cancel corner 1 / clear the saved batch / close the answer box |
-| **P** | Pause / resume all hotkeys (except P, Shift+/, F10) — shows "Paused" / "Running" |
+| **Shift+P** | Pause / resume all hotkeys (except Shift+P, Shift+/, F10) — shows "Paused" / "Running"; plain `p` types normally |
 | **G** | Switch AI live: Gemini (fast) <-> Antigravity — shows which one you switched to |
 | **Shift+/** | Show/hide the help panel at the bottom-right corner; the bottom line shows the current model, e.g. `Using: Gemini Flash-Lite (fast)` |
 | **F10** | Quit |
@@ -53,8 +53,8 @@ screenshot, or share your API key.
 Alt+Tab and other Alt combos do **not** trigger a capture.
 
 All hotkeys are global: typing `l`, `m`, `p`, `g`, or `?` in another app
-also triggers them while Alt Snap Answer is running. Press **P** to pause
-when you need to type normally, and **P** again to resume.
+also triggers them while Alt Snap Answer is running. Press **Shift+P** to pause
+when you need to type normally, and **Shift+P** again to resume.
 
 On error the batch is kept, so **L** retries and **Esc** clears it.
 Captures are also saved as PNG files in the `captures/` folder.
@@ -116,7 +116,7 @@ Gemini and Antigravity without restarting.
 5. Press **L**. One mini answer appears below your cursor using all
    saved images, without leaving the screen you are on.
 6. Press **M** to close it, **Shift+/** to see the help panel and the
-   current model, **G** to switch AI, **P** to pause/resume.
+   current model, **G** to switch AI, **Shift+P** to pause/resume.
 
 ## Linux
 
@@ -147,9 +147,9 @@ into an X11 session if Alt–Alt does nothing.
 - **Nothing happens on Alt tap:** some apps swallow Alt, or the app you
   are over runs as admin — run `run.bat` as administrator too. Also make
   sure you release Alt quickly and press no other key with it, and that
-  the app is not paused (press **P**).
-- **Typing triggers the app:** hotkeys are global by design. Press **P**
-  to pause while typing, **P** again to resume.
+  the app is not paused (press **Shift+P**).
+- **Typing triggers the app:** hotkeys are global by design. Press **Shift+P**
+  to pause while typing, **Shift+P** again to resume.
 - **Wrong region captured:** display scaling. The script sets DPI
   awareness; if it is still off, set Windows display scale to 100% and
   test again.

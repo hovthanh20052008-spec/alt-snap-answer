@@ -92,7 +92,7 @@ fire; log into an X11 session if Alt-Alt does nothing.
 | Esc | Cancel Point 1 / clear saved batch / close answer box |
 | Click answer box | Close it |
 | F10 | Quit |
-| Ctrl+/ | Show/hide the help panel directly at the bottom-right corner (hidden by default): key symbols (Alt–Alt / L / M / Esc / F10) plus clickable Send / Close / Quit buttons |
+| Shift+/ | Show/hide the help panel directly at the bottom-right corner (hidden by default): key symbols (Alt–Alt / L / M / Esc / F10) plus clickable Send / Close / Quit buttons |
 
 "Tap Alt alone" means press and release Alt by itself, quickly.
 Alt+Tab and other combos do **not** trigger it.

@@ -27,7 +27,7 @@ Controls:
   M               close the answer box immediately
   Esc             cancel point 1 / clear the saved batch / close the box
   F10             quit
-  Ctrl+/          show/hide the help panel at the bottom-right corner
+  Shift+/         show/hide the help panel at the bottom-right corner
 
 While visible, the answer box follows the mouse cursor.
 
@@ -50,9 +50,9 @@ MODE = os.environ.get("AI_MODE", "gemini").strip().lower()  # gemini | claude | 
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-5")
 GEMINI_MODEL = "gemini-3.5-flash-lite"    # primary: fast, high free quota, enough for simple questions
 FALLBACK_MODEL = "gemini-4-hydrogen"      # used if the primary model errors or is overloaded
-ANSWER_LANGUAGE = ("the same language as the question in the screenshot: "
-                   "Vietnamese question -> answer in Vietnamese with full diacritics (có dấu); "
-                   "English question -> answer in English")
+ANSWER_LANGUAGE = ("Vietnamese question -> answer in Vietnamese with full diacritics (có dấu); "
+                   "English question -> answer in English; "
+                   "any other language, code, or unclear text -> answer in English")
 MAX_ANSWER_WORDS = 40
 OVERLAY_SECONDS = 45          # auto-close the answer box after this
 MAX_BATCH_IMAGES = 10         # most captures saved before L sends them
@@ -395,16 +395,8 @@ def start_listener():
 
     alt_down_at = [None]
     alt_combo = [False]  # another key was pressed while Alt was held
-    ctrl_down = [False]
 
     def on_press(key):
-        if key in (keyboard.Key.ctrl_l, keyboard.Key.ctrl_r, keyboard.Key.ctrl):
-            ctrl_down[0] = True
-            return
-        if ctrl_down[0] and (getattr(key, "vk", None) == 191
-                             or getattr(key, "char", None) in ("/", "\x1f")):
-            ui_queue.put(("toggle_help",))  # Ctrl+/ shows/hides the panel
-            return
         if key in (keyboard.Key.alt_l, keyboard.Key.alt_r, keyboard.Key.alt):
             if alt_down_at[0] is None:
                 alt_down_at[0] = time.time()
@@ -413,8 +405,8 @@ def start_listener():
         if alt_down_at[0] is not None:
             alt_combo[0] = True  # e.g. Alt+Tab -> not a tap
 
-        if False:
-            pass
+        if getattr(key, "char", None) == "?" and alt_down_at[0] is None:
+            ui_queue.put(("toggle_help",))  # Shift+/ shows/hides the panel directly
         elif getattr(key, "char", None) in ("m", "M") and alt_down_at[0] is None:
             ui_queue.put(("hide",))  # M closes the answer box immediately
         elif key == keyboard.Key.esc:
@@ -429,9 +421,6 @@ def start_listener():
             ui_queue.put(("quit",))
 
     def on_release(key):
-        if key in (keyboard.Key.ctrl_l, keyboard.Key.ctrl_r, keyboard.Key.ctrl):
-            ctrl_down[0] = False
-            return
         if key not in (keyboard.Key.alt_l, keyboard.Key.alt_r, keyboard.Key.alt):
             return
         started, combo = alt_down_at[0], alt_combo[0]
@@ -532,10 +521,10 @@ class Overlay:
 
 
 class HelpButton:
-    """Help panel at the bottom-right corner, toggled directly by Ctrl+/.
+    """Help panel at the bottom-right corner, toggled directly by Shift+/.
 
     Panel shows: Alt-Alt capture/save, L send, M close answer,
-    Esc clear saved images, F10 quit, Ctrl+/ hide panel — plus
+    Esc clear saved images, F10 quit, Shift+/ hide panel — plus
     clickable Send/Close/Quit buttons. No ? button to click first.
     """
 
@@ -544,7 +533,7 @@ class HelpButton:
         "[L]            Gửi tất cả cho AI\n"
         "[M]            Tắt khung đáp án\n"
         "[Esc]          Xóa ảnh đã lưu\n"
-        "[Ctrl+/]       Ẩn / hiện bảng này\n"
+        "[Shift+/]       Ẩn / hiện bảng này\n"
         "[F10]          Thoát app"
     )
 
@@ -573,11 +562,11 @@ class HelpButton:
                 activeforeground="#ffffff", relief="flat",
                 font=("Segoe UI", 10), padx=8, pady=4,
             ).pack(side="left", padx=3)
-        self.panel.withdraw()  # hidden until Ctrl+/ is pressed
+        self.panel.withdraw()  # hidden until Shift+/ is pressed
         self.panel_open = False
 
     def toggle_visibility(self):
-        """Ctrl+/: show the panel at the bottom-right, or hide it."""
+        """Shift+/: show the panel at the bottom-right, or hide it."""
         self.toggle_panel()
 
     def _send(self):
@@ -612,7 +601,7 @@ def main():
     root = tk.Tk()
     root.withdraw()
     overlay = Overlay(root)
-    help_button = HelpButton(root, overlay)  # Ctrl+/ toggles the panel
+    help_button = HelpButton(root, overlay)  # Shift+/ toggles the panel
     start_listener()
 
     def poll():

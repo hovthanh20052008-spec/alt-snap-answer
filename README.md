@@ -82,7 +82,7 @@ Gemini and Antigravity without restarting.
 - **`AI_MODE=gemini`** (default, fastest): Gemini API with your free-tier
   key in `GEMINI_API_KEY`. Primary model `gemini-3.5-flash-lite`, with
   `gemini-4-hydrogen` as automatic fallback on errors/overload.
-  Typically answers in a few seconds. If a model gives no answer within 30 seconds, the app automatically switches to the fallback model (Antigravity mode likewise falls back to Gemini after 30 seconds).
+  Typically answers in a few seconds. If a model gives no answer within 25 seconds, the app automatically switches to the fallback model (Antigravity mode likewise falls back to Gemini after 25 seconds).
 - **`AI_MODE=antigravity`**: sends the batch to the official Antigravity
   CLI (`agy`) in headless mode and shows the answer below your cursor —
   no manual paste, no API key needed. One-time setup: install the

@@ -71,7 +71,7 @@ ANSWER_LANGUAGE = ("Vietnamese question -> answer in Vietnamese with full diacri
 MAX_ANSWER_WORDS = 40
 OVERLAY_SECONDS = 45          # auto-close the answer box after this
 MAX_BATCH_IMAGES = 10         # most captures saved before L sends them
-MODEL_TIMEOUT = 30            # seconds per model; no answer in 30s -> switch model
+MODEL_TIMEOUT = 25            # seconds per model; no answer in 25s -> switch model
 SAVE_CAPTURES = True          # keep every screenshot in captures/
 
 AI_PROMPT = (

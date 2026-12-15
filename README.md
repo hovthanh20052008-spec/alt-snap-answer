@@ -1,65 +1,122 @@
 # Alt Snap Answer
 
-Tap **Alt** at one corner → move cursor → tap **Alt** at the opposite
-corner → that screenshot is **saved to a batch**. Repeat Alt–Alt to save
-image 2, 3, … then press **L** to send **all saved images together**
-to the AI in one request → mini answer pops up directly below your cursor.
-**No tab switching** — you stay in the app you are already looking at.
+Capture any region of your screen and get a short AI answer **right below
+your cursor** — no tab switching, no pasting images into a chat.
 
-## Why two modes?
+Tap **Alt** at one corner (a red dot marks it) → move the cursor → tap
+**Alt** at the opposite corner → the capture is saved to a batch
+("Saved 1"). Repeat Alt–Alt to save more images (up to 10), then press
+**L** to send **all saved images together** in one AI request. Nothing
+shows while the AI thinks; the answer appears below your cursor and
+follows the mouse until you close it with **M**.
 
-Antigravity has no public API, so a Python script cannot send it a
-picture and read its answer back into an overlay.
+## Quick start (Windows)
 
-- **Gemini mode (default, no tab switching):** the screenshot goes to
-  the Gemini API in the background (same Google model family
-  Antigravity uses) and the answer appears below your cursor.
-- **Antigravity mode (optional, manual):** only if you change MODE in
-  the script. Copies the screenshot for Ctrl+V in Antigravity.
+1. Install Python 3 from https://www.python.org (tick
+   "Add python.exe to PATH"). The `py` launcher is used automatically
+   when available, so the Microsoft Store `python` alias is not a problem.
+2. Get a free Gemini API key at https://aistudio.google.com/apikey
+3. Copy `.env.example` to `.env` and paste your key:
 
-## Setup (Windows)
+   ```ini
+   AI_MODE=gemini
+   GEMINI_API_KEY=your_key_here
+   ```
 
-1. Install Python 3 from python.org (tick "Add python.exe to PATH").
-2. For the overlay answer: get a free Gemini API key at
-   https://aistudio.google.com/apikey , copy `.env.example` to `.env`,
-   and paste the key in. This one-time setup is what makes the
-   no-tab-switching overlay work.
-3. Double-click `run.bat`. First run installs the libraries.
-4. To run with no terminal window at all, double-click `run-hidden.bat` instead (uses `pythonw`). Quit with F10; if it ever gets stuck, end `pythonw.exe` in Task Manager. Use `run.bat` when you want to see logs/errors.
-4. Keep that console window open while you use it.
+4. Double-click **`run-hidden.bat`** to run with no terminal window
+   (recommended), or **`run.bat`** to run with a console for logs/errors.
+   The first `run.bat` run installs the libraries from
+   `requirements.txt`.
+5. Quit anytime with **F10**. If it ever gets stuck, end `pythonw.exe`
+   in Task Manager. Do not run both launchers at the same time.
 
-## Answer format
+Your real `.env` stays on your machine only: `.gitignore` blocks it from
+GitHub. Only the empty `.env.example` template is shared. Never commit,
+screenshot, or share your API key.
 
-Answers stay very short (max 40 words, max 2 lines). For multiple-choice
-questions, line 1 is only the correct choice identifiers — labels as shown
-(A/B/C/D or 1/2/3), or `Option 2, 4, 6, 7` when the choices have no labels
-(checkboxes/radio buttons, numbered top to bottom). Line 2 adds just a few
-keywords (max 8 words), never the full option text.
+## Controls
 
-## Choose the answering AI: Gemini, Claude, or Antigravity
+| Key | What happens |
+|---|---|
+| Tap Alt alone | Mark corner 1 — a red dot stays at that spot |
+| Move + tap Alt alone | Mark corner 2 and save the capture to the batch ("Saved 1", "Saved 2", … max 10) |
+| **L** | Send ALL saved images to the AI in one request; answer appears below the cursor |
+| **M** | Close the answer box immediately |
+| **Esc** | Cancel corner 1 / clear the saved batch / close the answer box |
+| **P** | Pause / resume all hotkeys (except P, Shift+/, F10) — shows "Paused" / "Running" |
+| **G** | Switch AI live: Gemini (fast) <-> Antigravity — shows which one you switched to |
+| **Shift+/** | Show/hide the help panel at the bottom-right corner; the bottom line shows the current model, e.g. `Using: Gemini Flash-Lite (fast)` |
+| **F10** | Quit |
+| Click answer box | Close it |
 
-Set `AI_MODE` in `.env`:
+"Tap Alt alone" means press and release Alt by itself, quickly.
+Alt+Tab and other Alt combos do **not** trigger a capture.
 
-- `AI_MODE=gemini` (default): Gemini API, free-tier key from
-  https://aistudio.google.com/apikey in `GEMINI_API_KEY`.
-- `AI_MODE=claude`: Claude API. Put `ANTHROPIC_API_KEY=...` in `.env`
+All hotkeys are global: typing `l`, `m`, `p`, `g`, or `?` in another app
+also triggers them while Alt Snap Answer is running. Press **P** to pause
+when you need to type normally, and **P** again to resume.
+
+On error the batch is kept, so **L** retries and **Esc** clears it.
+Captures are also saved as PNG files in the `captures/` folder.
+
+## Answer format and language
+
+Answers stay very short: max 40 words, max 2 lines, no intro and no
+restating the question.
+
+- Multiple choice: line 1 is only the correct choice identifiers —
+  labels as shown (A/B/C/D or 1/2/3), or `Option 2, 4, 6, 7` when the
+  choices have no labels (checkboxes/radio buttons, numbered top to
+  bottom). Line 2 adds just a few keywords (max 8 words), never the full
+  option text.
+- Language follows the question: Vietnamese question → Vietnamese answer
+  with full diacritics; English question → English answer; any other
+  language, code, or unclear text → English answer.
+- The app interface (panel, toasts, status) is in English.
+
+## Choose the answering AI
+
+Set `AI_MODE` in `.env`, or press **G** while running to switch between
+Gemini and Antigravity without restarting.
+
+- **`AI_MODE=gemini`** (default, fastest): Gemini API with your free-tier
+  key in `GEMINI_API_KEY`. Primary model `gemini-3.5-flash-lite`, with
+  `gemini-4-hydrogen` as automatic fallback on errors/overload.
+  Typically answers in a few seconds.
+- **`AI_MODE=antigravity`**: sends the batch to the official Antigravity
+  CLI (`agy`) in headless mode and shows the answer below your cursor —
+  no manual paste, no API key needed. One-time setup: install the
+  Antigravity CLI from https://antigravity.google, run `agy` once in a
+  terminal, and sign in with your Google account. Optionally set
+  `ANTIGRAVITY_MODEL` in `.env` to an exact slug from `agy models`, for
+  example:
+
+  ```ini
+  AI_MODE=antigravity
+  ANTIGRAVITY_MODEL=gemini-4-hydrogen-medium
+  ```
+
+  Each call is a full agent run, so it is slower (around 10 seconds) and
+  uses more Antigravity quota than Gemini mode. Press **G** to jump back
+  to Gemini when Antigravity feels slow.
+- **`AI_MODE=claude`**: Claude API. Put `ANTHROPIC_API_KEY=...` in `.env`
   (key from https://console.anthropic.com) and optionally
-  `CLAUDE_MODEL=claude-sonnet-4-5`. Claude API billing is separate from
-  a Claude chat subscription; there is no free tier like Gemini's.
-- `AI_MODE=antigravity`: automatic Antigravity mode. Alt-Alt saves
-  images, L sends them to the official Antigravity CLI (`agy`) in
-  headless mode, and the answer appears below your cursor — no manual
-  paste, no tab switching. One-time setup: install the Antigravity CLI
-  from https://antigravity.google, run `agy` once in a terminal and sign
-  in with your Google account. Optionally set `ANTIGRAVITY_MODEL` in
-  `.env` to a slug from `agy models` (for example
-  `gemini-4-neon-medium`). Each call is a full agent run, so it is slower
-  and uses more quota than the Gemini API mode.
-- `AI_MODE=antigravity-manual`: Alt-Alt copies the screenshot to the
+  `CLAUDE_MODEL=claude-sonnet-4-5`. Claude API billing is separate from a
+  Claude chat subscription; there is no free tier like Gemini's.
+- **`AI_MODE=antigravity-manual`**: Alt–Alt copies the screenshot to the
   clipboard; you paste it into the Antigravity agent chat yourself.
 
-Your `.env` with real keys stays on your machine only: `.gitignore`
-blocks it from GitHub. Only the empty `.env.example` template is shared.
+## Test it in 1 minute
+
+1. Run `run-hidden.bat`.
+2. Open any question, code error, or text on screen.
+3. Tap Alt at its top-left corner — red dot appears. Move to the
+   bottom-right corner, tap Alt again — toast says "Saved 1".
+4. Optionally capture a second region the same way ("Saved 2").
+5. Press **L**. One mini answer appears below your cursor using all
+   saved images, without leaving the screen you are on.
+6. Press **M** to close it, **Shift+/** to see the help panel and the
+   current model, **G** to switch AI, **P** to pause/resume.
 
 ## Linux
 
@@ -70,57 +127,43 @@ cp .env.example .env   # then paste your API key into .env
 ./run.sh
 ```
 
-`run.sh` creates `.venv`, installs `requirements.txt`, and starts the app.
-You also need Tkinter (`sudo apt install python3-tk` on Debian/Ubuntu).
-For Antigravity clipboard mode install `xclip` (X11) or `wl-clipboard`
-(Wayland).
+`run.sh` creates `.venv`, installs `requirements.txt`, and starts the
+app. You also need Tkinter (`sudo apt install python3-tk` on
+Debian/Ubuntu). For Antigravity clipboard mode install `xclip` (X11) or
+`wl-clipboard` (Wayland).
 
-**X11 vs Wayland:** global Alt/L/M hotkeys, screenshots, and cursor
-tracking work on X11. Wayland compositors usually block global hotkeys
-and screen capture for ordinary apps, so on Wayland the hotkeys may not
-fire; log into an X11 session if Alt-Alt does nothing.
-
-## Controls
-
-| Action | What happens |
-|---|---|
-| Tap Alt alone | Save Point 1 (toast appears at cursor) |
-| Move + tap Alt alone | Save Point 2 and save the capture to the batch (repeat for more images, max 10) |
-| L | Send ALL saved images to the AI in one request |
-| Move mouse | Answer box follows the cursor while visible |
-| M | Close answer box immediately |
-| Esc | Cancel Point 1 / clear saved batch / close answer box |
-| Click answer box | Close it |
-| P | Pause / resume all hotkeys (except P, Shift+/, F10) |
-| G | Switch AI live: Gemini (fast) <-> Antigravity (agy) |
-| F10 | Quit |
-| Shift+/ | Show/hide the help panel directly at the bottom-right corner (hidden by default): key symbols (Alt–Alt / L / M / Esc / F10) plus clickable Send / Close / Quit buttons |
-
-"Tap Alt alone" means press and release Alt by itself, quickly.
-Alt+Tab and other combos do **not** trigger it.
-
-## Test it in 1 minute
-
-Open any question, code error, or text on screen. Tap Alt at its
-top-left corner, move to its bottom-right corner, tap Alt again — toast
-says "Saved 1". Capture a second region the same way ("Saved 2"), then press **L**. Nothing shows while it thinks; then one mini answer below your cursor using both images, without
-leaving the screen you are on. On error the batch is kept: L retries,
-Esc clears it.
+**X11 vs Wayland:** global hotkeys, screenshots, and cursor tracking work
+on X11. Wayland compositors usually block global hotkeys and screen
+capture for ordinary apps, so on Wayland the hotkeys may not fire; log
+into an X11 session if Alt–Alt does nothing.
 
 ## Troubleshooting
 
+- **"Python was not found; run without arguments to install from the
+  Microsoft Store":** the `python` command is hitting the Microsoft Store
+  alias. `run.bat` prefers the `py -3` launcher automatically; if you
+  still see this, install Python from python.org or disable the alias in
+  Settings > Apps > Advanced app settings > App execution aliases.
 - **Nothing happens on Alt tap:** some apps swallow Alt, or the app you
   are over runs as admin — run `run.bat` as administrator too. Also make
-  sure you release Alt quickly and press no other key with it.
+  sure you release Alt quickly and press no other key with it, and that
+  the app is not paused (press **P**).
+- **Typing triggers the app:** hotkeys are global by design. Press **P**
+  to pause while typing, **P** again to resume.
 - **Wrong region captured:** display scaling. The script sets DPI
   awareness; if it is still off, set Windows display scale to 100% and
   test again.
-- **"Gemini API error 400/403":** the key in `.env` is wrong or the file
-  is still named `.env.example`. It must be exactly `.env`.
+- **"Gemini API error 400/403":** the key in `.env` is wrong, or the file
+  is still named `.env.example`. It must be exactly `.env`, with no spaces
+  or quotes around the key.
+- **Answer is slow:** Antigravity mode runs a full agent each time.
+  Press **G** to switch to Gemini (fast), or set a faster
+  `ANTIGRAVITY_MODEL` slug such as `gemini-4-hydrogen-low`.
 - **Answer box off-screen:** it flips near edges automatically; if your
   second monitor is involved, capture on the main display first.
 
 ## Want Antigravity to build / extend it?
 
-`ANTIGRAVITY_PROMPT.txt` is a ready-to-paste prompt describing this
-exact app. Paste it into Antigravity's agent chat in an empty folder.
+`ANTIGRAVITY_PROMPT.txt` is a ready-to-paste prompt describing this exact
+app. Paste it into Antigravity's agent chat in an empty folder.
+`CODEX_PROMPT.txt` does the same for Codex.

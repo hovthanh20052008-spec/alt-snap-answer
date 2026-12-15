@@ -139,6 +139,53 @@ state = {"point1": None, "busy": False, "batch": [],
          "paused": False,
          "mode": MODE if MODE in ("gemini", "openai", "antigravity", "claude") else "gemini"}
 
+# ------------------------------------------------------------- usage log
+# Local daily counter per API mode, shown in the Shift+/ panel. The APIs
+# do not expose remaining quota to a normal key, so "left" for Gemini is
+# estimated from the free-tier daily limit; OpenAI/Claude show requests
+# and tokens used today (check credits on their dashboards).
+USAGE_FILE = BASE_DIR / "usage.json"
+DAILY_LIMITS = {"gemini": 500}  # approx. Flash-Lite free-tier requests/day
+
+
+def _load_usage():
+    import json
+    try:
+        data = json.loads(USAGE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        data = {}
+    today = time.strftime("%Y-%m-%d")
+    if data.get("date") != today:
+        data = {"date": today}
+    return data
+
+
+def record_usage(mode, tokens=0):
+    import json
+    try:
+        data = _load_usage()
+        entry = data.setdefault(mode, {"requests": 0, "tokens": 0})
+        entry["requests"] += 1
+        entry["tokens"] += int(tokens or 0)
+        USAGE_FILE.write_text(json.dumps(data), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def usage_line(mode):
+    if mode == "antigravity":
+        return "Usage: Antigravity quota (see agy)"
+    entry = _load_usage().get(mode, {"requests": 0, "tokens": 0})
+    used, tokens = entry["requests"], entry["tokens"]
+    line = f"Today: {used} requests, {tokens:,} tokens"
+    limit = DAILY_LIMITS.get(mode)
+    if limit:
+        line += f"  •  ~{max(0, limit - used)} left today"
+    else:
+        line += "  •  credits: see dashboard"
+    return line
+
+
 
 # ---------------------------------------------------------------- helpers
 def cursor_pos():
@@ -225,6 +272,8 @@ def ask_gemini(png_list):
         if resp.status_code == 200:
             data = resp.json()
             parts = data["candidates"][0]["content"]["parts"]
+            record_usage("gemini",
+                         data.get("usageMetadata", {}).get("totalTokenCount", 0))
             return "".join(p.get("text", "") for p in parts).strip()
         last_error = f"Gemini API error {resp.status_code} ({model}): {resp.text[:200]}"
         if resp.status_code not in (403, 404, 429, 500, 502, 503, 504):
@@ -261,7 +310,11 @@ def ask_claude(png_list):
     )
     if resp.status_code != 200:
         raise RuntimeError(f"Claude API error {resp.status_code}: {resp.text[:200]}")
-    blocks = resp.json().get("content", [])
+    data = resp.json()
+    usage = data.get("usage", {})
+    record_usage("claude", usage.get("input_tokens", 0)
+                 + usage.get("output_tokens", 0))
+    blocks = data.get("content", [])
     return "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
 
 
@@ -297,6 +350,7 @@ def ask_openai(png_list):
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API error {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
+    record_usage("openai", data.get("usage", {}).get("total_tokens", 0))
     if data.get("output_text"):
         return str(data["output_text"]).strip()
     texts = []
@@ -457,6 +511,7 @@ def process_send_batch():
         ui_queue.put(("hide",))  # no Thinking box: overlay appears only with the answer
         answer = ask_ai(images)
         print(f"Answer in {time.time() - started:.1f}s", flush=True)
+        ui_queue.put(("refresh_status",))  # panel usage updates live
         state["batch"] = []  # clear only after a successful answer
         ui_queue.put(("show", x, y, answer or "(empty answer)", OVERLAY_SECONDS))
     except Exception as exc:  # keep the batch so L can retry
@@ -715,7 +770,7 @@ class HelpButton:
         text = f"Using: {name}"
         if state.get("paused"):
             text += "  •  Paused"
-        return text
+        return text + "\n" + usage_line(mode)
 
     def _place_panel(self):
         self.panel.update_idletasks()

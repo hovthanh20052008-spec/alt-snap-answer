@@ -2,3 +2,5 @@
 captures/
 __pycache__/
 *.pyc
+usage.json
+alt-snap-error.log

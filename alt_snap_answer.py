@@ -875,6 +875,8 @@ def main():
     root.withdraw()
     overlay = Overlay(root)
     help_button = HelpButton(root, overlay)  # Shift+/ toggles the panel
+    overlay.set_size(SIZES[state.get("size", 0)])  # start Small
+    help_button.set_size(SIZES[state.get("size", 0)])
     start_listener()
 
     def poll():

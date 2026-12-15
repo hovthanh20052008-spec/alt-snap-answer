@@ -1,0 +1,545 @@
+"""
+Alt Snap Answer
+---------------
+Tap Alt (alone, like a click) at one corner of what you want to ask about.
+Move the cursor to the opposite corner and tap Alt again.
+The script screenshots that rectangle and:
+
+  MODE "gemini" (default, no tab switching)
+                     -> sends the picture to the Gemini API in the
+                        background and shows a mini answer in a small
+                        box directly below your cursor, on the same
+                        screen. You never leave the app you are in.
+                        (Antigravity has no public API, so an external
+                        script cannot read its answer back into an
+                        overlay. That is why the overlay uses the API.)
+  MODE "antigravity" -> optional manual mode only: copies the picture
+                        to the clipboard for Ctrl+V in Antigravity.
+
+Controls:
+  Tap Alt alone   set point 1 / set point 2 and save the capture to the batch
+                  (repeat Alt-Alt to save image 2, 3, ... up to 10)
+  L               send ALL saved images to the AI in one request
+  M               close the answer box immediately
+  Esc             cancel point 1 / clear the saved batch / close the box
+  F10             quit
+  Shift+/         show/hide the ? help button (click it for key symbols)
+
+While visible, the answer box follows the mouse cursor.
+
+Alt+Tab and other Alt combos are NOT triggered: the tap only counts
+when Alt is pressed and released by itself, quickly.
+"""
+
+import base64
+import io
+import os
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+from pathlib import Path
+
+# ---------------------------------------------------------------- config
+MODE = "gemini"               # "gemini" = answer below cursor, no tab switching
+GEMINI_MODEL = "gemini-3.5-flash-lite"    # primary: fast, high free quota, enough for simple questions
+FALLBACK_MODEL = "gemini-4-hydrogen"      # used if the primary model errors or is overloaded
+ANSWER_LANGUAGE = "same language as the screenshot"
+MAX_ANSWER_WORDS = 40
+OVERLAY_SECONDS = 45          # auto-close the answer box after this
+MAX_BATCH_IMAGES = 10         # most captures saved before L sends them
+SAVE_CAPTURES = True          # keep every screenshot in captures/
+
+AI_PROMPT = (
+    "Look at these screenshots in order (image 1, image 2, ...). Together they show "
+    "one question or problem, possibly split across screens. Answer it using all of them. "
+    f"Reply in the {ANSWER_LANGUAGE}. Be very brief: maximum {MAX_ANSWER_WORDS} words, "
+    "maximum 2 lines total. Line 1: the direct answer only, nothing else. "
+    "Line 2 (only if truly needed): one very short reason. "
+    "No introduction, no restating the question, no bullet list, no markdown. "
+    "Multiple choice / options shown: Line 1 is ONLY the correct choice identifiers, "
+    "even if the full answer would be long. Use labels exactly as shown (A/B/C/D or 1/2/3). "
+    "If choices have no labels (checkboxes, radio buttons, or a list), number them from "
+    "top to bottom starting at 1 and reply like Option 2, 4, 6, 7. "
+    "Line 2: only a few keywords, maximum 8 words total, naming what those choices say; "
+    "no full option text, no explanation. "
+    "Code or error: give only the fix. "
+    "If the screenshots contain no clear question, say in one short line what they show."
+)
+
+BASE_DIR = Path(__file__).resolve().parent
+CAPTURE_DIR = BASE_DIR / "captures"
+
+# Make cursor coordinates and screenshot pixels line up on scaled displays.
+if sys.platform == "win32":
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # per-monitor aware
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def load_env_file():
+    """Tiny .env reader so the key can live next to the script."""
+    env_path = BASE_DIR / ".env"
+    if not env_path.exists():
+        return
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+load_env_file()
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+if GEMINI_API_KEY == "paste_your_key_here":
+    GEMINI_API_KEY = ""
+
+ui_queue = queue.Queue()
+state = {"point1": None, "busy": False, "batch": []}  # batch = saved PNG bytes awaiting L
+
+
+# ---------------------------------------------------------------- helpers
+def cursor_pos():
+    if sys.platform == "win32":
+        import ctypes
+
+        class POINT(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+        pt = POINT()
+        ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+        return pt.x, pt.y
+    from pynput.mouse import Controller
+    x, y = Controller().position
+    return int(x), int(y)
+
+
+def capture_region(p1, p2):
+    """Screenshot the rectangle between two cursor points. Returns PNG bytes."""
+    import mss
+    from PIL import Image
+
+    left = min(p1[0], p2[0])
+    top = min(p1[1], p2[1])
+    width = abs(p2[0] - p1[0])
+    height = abs(p2[1] - p1[1])
+    if width < 20 or height < 20:
+        raise ValueError("Region too small. Move further between the two Alt taps.")
+
+    with mss.mss() as sct:
+        shot = sct.grab({"left": left, "top": top, "width": width, "height": height})
+    img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+
+    if SAVE_CAPTURES:
+        CAPTURE_DIR.mkdir(exist_ok=True)
+        name = time.strftime("capture-%Y%m%d-%H%M%S.png")
+        img.save(CAPTURE_DIR / name)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def ask_gemini(png_list):
+    if not GEMINI_API_KEY:
+        raise RuntimeError(
+            "No GEMINI_API_KEY yet. One-time setup: get a free key at "
+            "aistudio.google.com/apikey, rename .env.example to .env, "
+            "paste the key in, restart run.bat. After that, answers "
+            "appear below your cursor with no tab switching."
+        )
+    import requests
+
+    payload = {
+        "contents": [{
+            "parts": [{"text": AI_PROMPT}] + [
+                {"inline_data": {
+                    "mime_type": "image/png",
+                    "data": base64.b64encode(png).decode("ascii"),
+                }}
+                for png in png_list
+            ]
+        }],
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 160},
+    }
+    last_error = None
+    for model in (GEMINI_MODEL, FALLBACK_MODEL):
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model}:generateContent"
+        )
+        resp = requests.post(
+            url,
+            json=payload,
+            headers={"x-goog-api-key": GEMINI_API_KEY},
+            timeout=60,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            parts = data["candidates"][0]["content"]["parts"]
+            return "".join(p.get("text", "") for p in parts).strip()
+        last_error = f"Gemini API error {resp.status_code} ({model}): {resp.text[:200]}"
+        if resp.status_code not in (403, 404, 429, 500, 502, 503, 504):
+            break  # tier, quota and server-overload errors fall back to the other model
+    raise RuntimeError(last_error)
+
+
+def copy_image_to_clipboard(png_bytes):
+    """Windows: put the screenshot on the clipboard for Ctrl+V in Antigravity."""
+    if sys.platform != "win32":
+        raise RuntimeError("Clipboard mode is Windows-only in this script.")
+    import win32clipboard
+    from PIL import Image
+
+    img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+    buf = io.BytesIO()
+    img.save(buf, format="BMP")
+    dib = buf.getvalue()[14:]  # strip BMP file header -> CF_DIB data
+
+    win32clipboard.OpenClipboard()
+    try:
+        win32clipboard.EmptyClipboard()
+        win32clipboard.SetClipboardData(win32clipboard.CF_DIB, dib)
+    finally:
+        win32clipboard.CloseClipboard()
+
+
+def process_capture(p1, p2):
+    """Alt-Alt only SAVES the capture to the batch; L sends everything."""
+    x, y = p2
+    try:
+        png = capture_region(p1, p2)
+        if MODE == "gemini":
+            if len(state["batch"]) >= MAX_BATCH_IMAGES:
+                ui_queue.put((
+                    "show", x, y,
+                    "Full. L sends, Esc clears.",
+                    3,
+                ))
+                return
+            state["batch"].append(png)
+            n = len(state["batch"])
+            ui_queue.put((
+                "show", x, y,
+                f"Saved {n}",
+                2,
+            ))
+        else:
+            copy_image_to_clipboard(png)
+            ui_queue.put((
+                "show", x, y,
+                "Screenshot copied.\n"
+                "Click the Antigravity agent chat, press Ctrl+V, then ask:\n"
+                "\"Answer the question in this image, short answer first.\"",
+                20,
+            ))
+    except Exception:  # capture failed: short toast only
+        ui_queue.put(("show", x, y, "Not saved", 2))
+    finally:
+        state["busy"] = False
+
+
+def process_send_batch():
+    """L: send every saved image in ONE Gemini request, answer below cursor."""
+    x, y = cursor_pos()
+    images = list(state["batch"])
+    try:
+        ui_queue.put(("hide",))  # no Thinking box: overlay appears only with the answer
+        answer = ask_gemini(images)
+        state["batch"] = []  # clear only after a successful answer
+        ui_queue.put(("show", x, y, answer or "(empty answer)", OVERLAY_SECONDS))
+    except Exception as exc:  # keep the batch so L can retry
+        ui_queue.put((
+            "show", x, y,
+            f"Error: {exc}\nBatch kept ({len(images)} image(s)): L retries, Esc clears.",
+            20,
+        ))
+    finally:
+        state["busy"] = False
+
+
+def trigger_send():
+    """Send the saved batch (L key or the ? panel's Send button)."""
+    if state["busy"] or not state["batch"]:
+        return
+    state["busy"] = True
+    threading.Thread(target=process_send_batch, daemon=True).start()
+
+
+# ---------------------------------------------------------------- hotkeys
+def start_listener():
+    from pynput import keyboard
+
+    alt_down_at = [None]
+    alt_combo = [False]  # another key was pressed while Alt was held
+
+    def on_press(key):
+        if key in (keyboard.Key.alt_l, keyboard.Key.alt_r, keyboard.Key.alt):
+            if alt_down_at[0] is None:
+                alt_down_at[0] = time.time()
+                alt_combo[0] = False
+            return
+        if alt_down_at[0] is not None:
+            alt_combo[0] = True  # e.g. Alt+Tab -> not a tap
+
+        if getattr(key, "char", None) == "?" and alt_down_at[0] is None:
+            ui_queue.put(("toggle_help",))  # Shift+/ shows/hides the ? button
+        elif getattr(key, "char", None) in ("m", "M") and alt_down_at[0] is None:
+            ui_queue.put(("hide",))  # M closes the answer box immediately
+        elif key == keyboard.Key.esc:
+            state["point1"] = None
+            if not state["busy"]:
+                state["batch"] = []  # Esc clears unsent captures
+            ui_queue.put(("hide",))
+        elif getattr(key, "char", None) in ("l", "L") and alt_down_at[0] is None:
+            trigger_send()  # typing l with nothing saved: trigger_send does nothing
+        elif key == keyboard.Key.f10:
+            ui_queue.put(("quit",))
+
+    def on_release(key):
+        if key not in (keyboard.Key.alt_l, keyboard.Key.alt_r, keyboard.Key.alt):
+            return
+        started, combo = alt_down_at[0], alt_combo[0]
+        alt_down_at[0] = None
+        if started is None or combo or time.time() - started > 0.6:
+            return  # held too long or used as a modifier: ignore
+
+        if state["busy"]:
+            return
+        pos = cursor_pos()
+        if state["point1"] is None:
+            state["point1"] = pos
+            ui_queue.put((
+                "show", pos[0], pos[1],
+                "Point 1",
+                3,
+            ))
+        else:
+            p1, state["point1"] = state["point1"], None
+            state["busy"] = True
+            threading.Thread(target=process_capture, args=(p1, pos), daemon=True).start()
+
+    listener = keyboard.Listener(on_press=on_press, on_release=on_release)
+    listener.daemon = True
+    listener.start()
+    return listener
+
+
+# ---------------------------------------------------------------- overlay
+class Overlay:
+    """Small always-on-top answer box that follows the cursor while visible."""
+
+    def __init__(self, root):
+        self.root = root
+        self.win = tk.Toplevel(root)
+        self.win.overrideredirect(True)          # no title bar
+        self.win.attributes("-topmost", True)
+        self.win.configure(bg="#1e1e2e")
+        self.label = tk.Label(
+            self.win, text="", justify="left", anchor="nw",
+            wraplength=380, padx=12, pady=10,
+            bg="#1e1e2e", fg="#f5f5f5", font=("Segoe UI", 11),
+        )
+        self.label.pack()
+        self.label.bind("<Button-1>", lambda _e: self.hide())
+        self.win.withdraw()
+        self._after_id = None
+        self.visible = False
+        self._follow_cursor()
+
+    def _place(self, cursor_x, cursor_y):
+        self.win.update_idletasks()
+        w, h = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
+        sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
+        x = cursor_x - w // 2                   # centered below the cursor
+        y = cursor_y + 24
+        x = max(0, min(x, sw - w))              # keep fully on screen
+        if y + h > sh:
+            y = max(0, cursor_y - h - 24)       # flip above near bottom edge
+        self.win.geometry(f"+{x}+{y}")
+
+    def _follow_cursor(self):
+        if self.visible:
+            x, y = cursor_pos()
+            self._place(x, y)
+        self.root.after(30, self._follow_cursor)
+
+    def show(self, cursor_x, cursor_y, text, seconds):
+        self.label.config(text=text)
+        self.visible = True
+        self.win.deiconify()
+        self._place(cursor_x, cursor_y)
+        self.win.lift()
+        if self._after_id:
+            self.root.after_cancel(self._after_id)
+            self._after_id = None
+        if seconds:
+            self._after_id = self.root.after(seconds * 1000, self.hide)
+
+    def hide(self):
+        self.visible = False
+        self.win.withdraw()
+
+
+
+class HelpButton:
+    """Floating ? button, hidden until Shift+/: click for key symbols.
+
+    Panel shows: Alt-Alt capture/save, L send, M close answer,
+    Esc clear saved images, F10 quit — plus clickable Send/Close/Quit.
+    Drag the ? to move it; a plain click toggles the panel.
+    """
+
+    HELP_TEXT = (
+        "[Alt]-[Alt]   Chụp / lưu ảnh\n"
+        "[L]            Gửi tất cả cho AI\n"
+        "[M]            Tắt khung đáp án\n"
+        "[Esc]          Xóa ảnh đã lưu\n"
+        "[F10]          Thoát app"
+    )
+
+    def __init__(self, root, overlay):
+        self.root = root
+        self.overlay = overlay
+        self.win = tk.Toplevel(root)
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        self.win.configure(bg="#1e1e2e")
+        self.btn = tk.Label(
+            self.win, text="?", width=2, height=1,
+            bg="#1e1e2e", fg="#f5f5f5", font=("Segoe UI", 16, "bold"),
+            cursor="hand2",
+        )
+        self.btn.pack()
+        sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
+        self.win.geometry(f"+{sw - 64}+{sh - 110}")  # bottom-right, above taskbar
+        self._press = None
+        self._moved = False
+        self.btn.bind("<ButtonPress-1>", self._on_press)
+        self.btn.bind("<B1-Motion>", self._on_drag)
+        self.btn.bind("<ButtonRelease-1>", self._on_release)
+
+        self.panel = tk.Toplevel(root)
+        self.panel.overrideredirect(True)
+        self.panel.attributes("-topmost", True)
+        self.panel.configure(bg="#1e1e2e")
+        tk.Label(
+            self.panel, text=self.HELP_TEXT, justify="left", anchor="nw",
+            padx=14, pady=10, bg="#1e1e2e", fg="#f5f5f5",
+            font=("Consolas", 11),
+        ).pack()
+        row = tk.Frame(self.panel, bg="#1e1e2e")
+        row.pack(padx=10, pady=(0, 10))
+        for label, cmd in (
+            ("Gửi [L]", self._send),
+            ("Tắt khung [M]", self.overlay.hide),
+            ("Thoát [F10]", self.root.destroy),
+        ):
+            tk.Button(
+                row, text=label, command=cmd, cursor="hand2",
+                bg="#313244", fg="#f5f5f5", activebackground="#45475a",
+                activeforeground="#ffffff", relief="flat",
+                font=("Segoe UI", 10), padx=8, pady=4,
+            ).pack(side="left", padx=3)
+        self.panel.withdraw()
+        self.panel_open = False
+        self.visible = False
+        self.win.withdraw()  # hidden until Shift+/ is pressed
+
+    def toggle_visibility(self):
+        """Shift+/: show the ? button, or hide button + panel."""
+        if self.visible:
+            self.toggle_panel(force_close=True)
+            self.win.withdraw()
+            self.visible = False
+        else:
+            self.win.deiconify()
+            self.win.lift()
+            self.visible = True
+
+    def _send(self):
+        self.toggle_panel(force_close=True)
+        trigger_send()
+
+    def toggle_panel(self, force_close=False):
+        if self.panel_open or force_close:
+            self.panel.withdraw()
+            self.panel_open = False
+            return
+        self.panel.deiconify()
+        self.panel.update_idletasks()
+        pw, ph = self.panel.winfo_reqwidth(), self.panel.winfo_reqheight()
+        bx, by = self.win.winfo_x(), self.win.winfo_y()
+        sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
+        x = max(0, min(bx - pw + 40, sw - pw))
+        y = max(0, min(by - ph - 8, sh - ph))
+        self.panel.geometry(f"+{x}+{y}")
+        self.panel.lift()
+        self.panel_open = True
+
+    def _on_press(self, event):
+        self._press = (event.x_root - self.win.winfo_x(),
+                       event.y_root - self.win.winfo_y())
+        self._moved = False
+
+    def _on_drag(self, event):
+        if self._press is None:
+            return
+        x = event.x_root - self._press[0]
+        y = event.y_root - self._press[1]
+        if abs(x - self.win.winfo_x()) + abs(y - self.win.winfo_y()) > 4:
+            self._moved = True
+        self.win.geometry(f"+{x}+{y}")
+        if self.panel_open:
+            self.toggle_panel(force_close=True)
+
+    def _on_release(self, _event):
+        if not self._moved:
+            self.toggle_panel()
+        self._press = None
+
+
+def main():
+    print(f"Alt Snap Answer running in '{MODE}' mode.")
+    print("Alt-Alt saves a capture to the batch (repeat for more). L sends all saved images to the AI. Answer follows the mouse; M closes it, Esc clears, F10 quits.")
+    if MODE == "gemini" and not GEMINI_API_KEY:
+        print("WARNING: no GEMINI_API_KEY in .env yet.")
+        print("Free key: https://aistudio.google.com/apikey")
+        print("Rename .env.example to .env, paste the key, restart.")
+
+    root = tk.Tk()
+    root.withdraw()
+    overlay = Overlay(root)
+    help_button = HelpButton(root, overlay)  # ? button, Shift+/ toggles it
+    start_listener()
+
+    def poll():
+        try:
+            while True:
+                msg = ui_queue.get_nowait()
+                if msg[0] == "show":
+                    overlay.show(msg[1], msg[2], msg[3], msg[4])
+                elif msg[0] == "toggle_help":
+                    help_button.toggle_visibility()
+                elif msg[0] == "hide":
+                    overlay.hide()
+                elif msg[0] == "quit":
+                    root.destroy()
+                    return
+        except queue.Empty:
+            pass
+        root.after(50, poll)
+
+    poll()
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

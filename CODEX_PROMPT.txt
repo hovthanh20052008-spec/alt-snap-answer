@@ -1,0 +1,33 @@
+You are Codex working in an empty folder on my Windows machine. Build a Windows Python app called "Alt Snap Answer" in this folder. Think through the design first, then create every file yourself, run a syntax check (python -m py_compile), and tell me exactly how to run and test it. Do not ask me for any API key and do not hard-code one. Do not launch the GUI app and leave it running; just verify it compiles.
+
+WHAT IT DOES
+1. When I tap the Alt key alone (press and release Alt by itself, quickly, like a click), the app remembers my cursor location as Point 1 and shows a tiny toast near the cursor: "Point 1 saved".
+2. I move my cursor to a different location (the opposite corner) and tap Alt alone again. That is Point 2.
+3. The app takes a screenshot of the rectangle between Point 1 and Point 2 (normalize the corners, so any drag direction works; reject regions smaller than 20x20 px with a clear message).
+4. The app sends that picture to an AI vision model with this prompt: "Answer the question or problem in this screenshot. First line: the direct mini answer only. Then 1-2 short lines explaining why. Multiple choice: give the letter and option text. Code/error: give the fix. Plain text, no markdown, max 90 words, same language as the screenshot."
+5. The mini answer appears in a small always-on-top box directly below my cursor (centered under it, about 24 px below, flipping above the cursor near the bottom edge so it never goes off-screen). I must NOT have to switch tabs or apps to see the answer. Clicking the box or pressing Esc closes it; it also auto-closes after 45 seconds. Show "Thinking..." in that box while waiting.
+
+IMPORTANT LIMIT I ALREADY KNOW
+Antigravity/Codex have no public API for this, so a Python script cannot send the agent a picture and read its answer back into an overlay. So build TWO modes:
+- Mode "gemini" (main mode): send the screenshot to the Gemini API (model gemini-4-hydrogen (free tier) with automatic fallback to gemini-3.5-flash-lite on HTTP 403/404/429, REST generateContent with inline base64 PNG, key read from GEMINI_API_KEY in a .env file next to the script, never hard-coded) and show the answer in the cursor overlay.
+- Mode "antigravity" (fallback when there is no API key): copy the screenshot image to the Windows clipboard and save it in a captures/ folder, then show a toast telling me to click the Antigravity agent chat, press Ctrl+V, and ask my question there.
+- MODE = "gemini" by default (overlay below cursor, no tab switching). Antigravity clipboard mode is manual-only, never the automatic fallback. If the API key is missing, show the one-time setup steps inside the overlay box itself.
+
+TECHNICAL REQUIREMENTS
+- Python 3, Windows. Libraries: pynput (global hotkey), mss (screenshot), Pillow, requests, pywin32 (clipboard). Put them in requirements.txt.
+- Alt detection: only count a tap when Alt (left or right) is pressed and released alone within 0.6 seconds. Alt+Tab and other Alt combos must NOT trigger it.
+- The answer box follows the mouse cursor while visible. Pressing M closes the answer box immediately. Esc cancels Point 1 and closes the answer box. F10 quits the app.
+- Set Windows DPI awareness so cursor coordinates and screenshot pixels match on scaled displays.
+- tkinter for the overlay: borderless, always-on-top, dark background, wrapped text max about 380 px wide. All UI updates must go through a queue into the tkinter main loop (the hotkey listener and the API call run in other threads, never block them).
+- Save every capture as captures/capture-YYYYMMDD-HHMMSS.png.
+- Every error (API failure, region too small, clipboard failure) must show the real error message in the overlay box. Never hang silently, never fake an answer.
+- Config constants at the top of the file: MODE, GEMINI_MODEL, MAX_ANSWER_WORDS, OVERLAY_SECONDS.
+
+DELIVERABLES
+- alt_snap_answer.py (the whole app in one file, commented)
+- requirements.txt
+- run.bat (installs requirements, then runs the app)
+- .env.example showing GEMINI_API_KEY=
+- README.md with setup steps, how to get a free Gemini API key from Google AI Studio, controls, and troubleshooting (Alt tap not detected, wrong region on scaled display, API key errors, run as admin if the target app is admin)
+
+Do not add any stealth, anti-detection, or hide-from-screen-share features. This is a visible study/coding helper on my own screen. After building, run a syntax check and give me a 1-minute test script: open any question on screen, tap Alt at the top-left of it, tap Alt at the bottom-right, and confirm the answer box appears at my cursor.

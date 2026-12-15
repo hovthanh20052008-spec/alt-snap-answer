@@ -1,0 +1,80 @@
+# Alt Snap Answer
+
+Tap **Alt** at one corner → move cursor → tap **Alt** at the opposite
+corner → that screenshot is **saved to a batch**. Repeat Alt–Alt to save
+image 2, 3, … then press **L** to send **all saved images together**
+to the AI in one request → mini answer pops up directly below your cursor.
+**No tab switching** — you stay in the app you are already looking at.
+
+## Why two modes?
+
+Antigravity has no public API, so a Python script cannot send it a
+picture and read its answer back into an overlay.
+
+- **Gemini mode (default, no tab switching):** the screenshot goes to
+  the Gemini API in the background (same Google model family
+  Antigravity uses) and the answer appears below your cursor.
+- **Antigravity mode (optional, manual):** only if you change MODE in
+  the script. Copies the screenshot for Ctrl+V in Antigravity.
+
+## Setup (Windows)
+
+1. Install Python 3 from python.org (tick "Add python.exe to PATH").
+2. For the overlay answer: get a free Gemini API key at
+   https://aistudio.google.com/apikey , copy `.env.example` to `.env`,
+   and paste the key in. This one-time setup is what makes the
+   no-tab-switching overlay work.
+3. Double-click `run.bat`. First run installs the libraries.
+4. To run with no terminal window at all, double-click `run-hidden.bat` instead (uses `pythonw`). Quit with F10; if it ever gets stuck, end `pythonw.exe` in Task Manager. Use `run.bat` when you want to see logs/errors.
+4. Keep that console window open while you use it.
+
+## Answer format
+
+Answers stay very short (max 40 words, max 2 lines). For multiple-choice
+questions, line 1 is only the correct choice identifiers — labels as shown
+(A/B/C/D or 1/2/3), or `Option 2, 4, 6, 7` when the choices have no labels
+(checkboxes/radio buttons, numbered top to bottom). Line 2 adds just a few
+keywords (max 8 words), never the full option text.
+
+## Controls
+
+| Action | What happens |
+|---|---|
+| Tap Alt alone | Save Point 1 (toast appears at cursor) |
+| Move + tap Alt alone | Save Point 2 and save the capture to the batch (repeat for more images, max 10) |
+| L | Send ALL saved images to the AI in one request |
+| Move mouse | Answer box follows the cursor while visible |
+| M | Close answer box immediately |
+| Esc | Cancel Point 1 / clear saved batch / close answer box |
+| Click answer box | Close it |
+| F10 | Quit |
+| Shift+/ | Show/hide the floating **?** button (hidden by default); click **?** for key symbols (Alt–Alt / L / M / Esc / F10) plus clickable Send / Close / Quit buttons; drag **?** to move it |
+
+"Tap Alt alone" means press and release Alt by itself, quickly.
+Alt+Tab and other combos do **not** trigger it.
+
+## Test it in 1 minute
+
+Open any question, code error, or text on screen. Tap Alt at its
+top-left corner, move to its bottom-right corner, tap Alt again — toast
+says "Saved 1". Capture a second region the same way ("Saved 2"), then press **L**. Nothing shows while it thinks; then one mini answer below your cursor using both images, without
+leaving the screen you are on. On error the batch is kept: L retries,
+Esc clears it.
+
+## Troubleshooting
+
+- **Nothing happens on Alt tap:** some apps swallow Alt, or the app you
+  are over runs as admin — run `run.bat` as administrator too. Also make
+  sure you release Alt quickly and press no other key with it.
+- **Wrong region captured:** display scaling. The script sets DPI
+  awareness; if it is still off, set Windows display scale to 100% and
+  test again.
+- **"Gemini API error 400/403":** the key in `.env` is wrong or the file
+  is still named `.env.example`. It must be exactly `.env`.
+- **Answer box off-screen:** it flips near edges automatically; if your
+  second monitor is involved, capture on the main display first.
+
+## Want Antigravity to build / extend it?
+
+`ANTIGRAVITY_PROMPT.txt` is a ready-to-paste prompt describing this
+exact app. Paste it into Antigravity's agent chat in an empty folder.

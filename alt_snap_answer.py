@@ -135,7 +135,12 @@ if GEMINI_API_KEY == "paste_your_key_here":
     GEMINI_API_KEY = ""
 
 ui_queue = queue.Queue()
-state = {"point1": None, "busy": False, "batch": [],
+SIZES = [  # press 0 to cycle: small (tight) -> medium -> large
+    {"name": "Small", "answer": 9, "panel": 8, "pad": 4, "wrap": 260},
+    {"name": "Medium", "answer": 11, "panel": 9, "pad": 8, "wrap": 340},
+    {"name": "Large", "answer": 14, "panel": 12, "pad": 12, "wrap": 440},
+]
+state = {"point1": None, "busy": False, "batch": [], "size": 0,
          "paused": False,
          "mode": MODE if MODE in ("gemini", "openai", "antigravity", "claude") else "gemini"}
 
@@ -590,6 +595,12 @@ def start_listener():
             ui_queue.put(("show", x, y,
                           "Paused" if state["paused"] else "Running",
                           2))
+        elif char == "0" and alt_down_at[0] is None:
+            state["size"] = (state.get("size", 0) + 1) % len(SIZES)
+            ui_queue.put(("resize",))
+            x, y = cursor_pos()
+            ui_queue.put(("show", x, y,
+                          f"Size: {SIZES[state['size']]['name']}", 2))
         elif char == "?" and alt_down_at[0] is None:
             ui_queue.put(("toggle_help",))  # Shift+/ shows/hides the panel directly
         elif key == keyboard.Key.f10:
@@ -714,6 +725,11 @@ class Overlay:
         if seconds:
             self._after_id = self.root.after(seconds * 1000, self.hide)
 
+    def set_size(self, size):
+        self.label.config(font=("Segoe UI", size["answer"]),
+                          padx=size["pad"], pady=max(2, size["pad"] - 2),
+                          wraplength=size["wrap"])
+
     def hide(self):
         self.visible = False
         self.win.withdraw()
@@ -740,7 +756,7 @@ class HelpButton:
         "Alt x2 Capture    L Send\n"
         "M Close           Esc Clear\n"
         "Shift+/ Panel     Shift+P Pause\n"
-        "G Switch AI       F10 Quit"
+        "G Switch AI  0 Size  F10 Quit"
     )
 
     def __init__(self, root, overlay):
@@ -750,17 +766,19 @@ class HelpButton:
         self.panel.overrideredirect(True)
         self.panel.attributes("-topmost", True)
         self.panel.configure(bg="#1e1e2e")
-        tk.Label(
+        self.help_label = tk.Label(
             self.panel, text=self.HELP_TEXT, justify="left", anchor="nw",
             padx=10, pady=7, bg="#1e1e2e", fg="#f5f5f5",
-            font=("Consolas", 9),
-        ).pack()
+            font=("Consolas", 8),
+        )
+        self.help_label.pack()
         self.status = tk.Label(
             self.panel, text="", justify="left", anchor="nw",
             padx=10, pady=0, bg="#1e1e2e", fg="#a6e3a1",
             font=("Segoe UI", 9, "bold"), wraplength=300,
         )
         self.status.pack(anchor="w", pady=(0, 6))
+        self.buttons = []
         row = tk.Frame(self.panel, bg="#1e1e2e")
         row.pack(padx=7, pady=(0, 7))
         for label, cmd in (
@@ -768,14 +786,27 @@ class HelpButton:
             ("Close", lambda: (self.overlay.hide(), self.toggle_panel(force_close=True))),
             ("Quit", self.root.destroy),
         ):
-            tk.Button(
+            button = tk.Button(
                 row, text=label, command=cmd, cursor="hand2",
                 bg="#313244", fg="#f5f5f5", activebackground="#45475a",
                 activeforeground="#ffffff", relief="flat",
-                font=("Segoe UI", 9), padx=7, pady=2,
-            ).pack(side="left", padx=3)
+                font=("Segoe UI", 8), padx=5, pady=1,
+            )
+            button.pack(side="left", padx=2)
+            self.buttons.append(button)
         self.panel.withdraw()  # hidden until Shift+/ is pressed
         self.panel_open = False
+
+    def set_size(self, size):
+        self.help_label.config(font=("Consolas", size["panel"]),
+                               padx=size["pad"] + 2, pady=size["pad"])
+        self.status.config(font=("Segoe UI", size["panel"], "bold"),
+                           padx=size["pad"] + 2, wraplength=size["wrap"])
+        for button in self.buttons:
+            button.config(font=("Segoe UI", size["panel"]),
+                          padx=size["pad"], pady=max(1, size["pad"] // 3))
+        if self.panel_open:
+            self._place_panel()
 
     def toggle_visibility(self):
         """Shift+/: show the panel at the bottom-right, or hide it."""
@@ -854,6 +885,9 @@ def main():
                     overlay.show(msg[1], msg[2], msg[3], msg[4])
                 elif msg[0] == "toggle_help":
                     help_button.toggle_visibility()
+                elif msg[0] == "resize":
+                    overlay.set_size(SIZES[state.get("size", 0)])
+                    help_button.set_size(SIZES[state.get("size", 0)])
                 elif msg[0] == "refresh_status":
                     help_button.refresh_status()
                 elif msg[0] == "close_all":

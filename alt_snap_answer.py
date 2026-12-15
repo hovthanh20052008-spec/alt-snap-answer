@@ -50,7 +50,9 @@ MODE = os.environ.get("AI_MODE", "gemini").strip().lower()  # gemini | claude | 
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-5")
 GEMINI_MODEL = "gemini-3.5-flash-lite"    # primary: fast, high free quota, enough for simple questions
 FALLBACK_MODEL = "gemini-4-hydrogen"      # used if the primary model errors or is overloaded
-ANSWER_LANGUAGE = "same language as the screenshot; if Vietnamese, write full Vietnamese diacritics (có dấu)"
+ANSWER_LANGUAGE = ("the same language as the question in the screenshot: "
+                   "Vietnamese question -> answer in Vietnamese with full diacritics (có dấu); "
+                   "English question -> answer in English")
 MAX_ANSWER_WORDS = 40
 OVERLAY_SECONDS = 45          # auto-close the answer box after this
 MAX_BATCH_IMAGES = 10         # most captures saved before L sends them

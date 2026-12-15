@@ -46,10 +46,17 @@ Set `AI_MODE` in `.env`:
   (key from https://console.anthropic.com) and optionally
   `CLAUDE_MODEL=claude-sonnet-4-5`. Claude API billing is separate from
   a Claude chat subscription; there is no free tier like Gemini's.
-- `AI_MODE=antigravity`: manual mode. Alt-Alt copies the screenshot to
-  the clipboard; you paste it into the Antigravity agent chat yourself.
-  Antigravity has no public API, so no script can send it a picture and
-  read the answer back into the overlay automatically.
+- `AI_MODE=antigravity`: automatic Antigravity mode. Alt-Alt saves
+  images, L sends them to the official Antigravity CLI (`agy`) in
+  headless mode, and the answer appears below your cursor — no manual
+  paste, no tab switching. One-time setup: install the Antigravity CLI
+  from https://antigravity.google, run `agy` once in a terminal and sign
+  in with your Google account. Optionally set `ANTIGRAVITY_MODEL` in
+  `.env` to a slug from `agy models` (for example
+  `gemini-4-neon-medium`). Each call is a full agent run, so it is slower
+  and uses more quota than the Gemini API mode.
+- `AI_MODE=antigravity-manual`: Alt-Alt copies the screenshot to the
+  clipboard; you paste it into the Antigravity agent chat yourself.
 
 Your `.env` with real keys stays on your machine only: `.gitignore`
 blocks it from GitHub. Only the empty `.env.example` template is shared.

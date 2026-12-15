@@ -13,8 +13,12 @@ The script screenshots that rectangle and:
                         (Antigravity has no public API, so an external
                         script cannot read its answer back into an
                         overlay. That is why the overlay uses the API.)
-  MODE "antigravity" -> optional manual mode only: copies the picture
-                        to the clipboard for Ctrl+V in Antigravity.
+  MODE "antigravity" -> sends the saved pictures to the official
+                        Antigravity CLI (agy) in headless mode and shows
+                        its answer below your cursor. Needs agy installed
+                        and signed in once (run `agy` in a terminal).
+  MODE "antigravity-manual" -> copies the picture to the clipboard
+                        for Ctrl+V in Antigravity yourself.
 
 Controls:
   Tap Alt alone   set point 1 / set point 2 and save the capture to the batch
@@ -233,7 +237,57 @@ def ask_claude(png_list):
 def ask_ai(png_list):
     if MODE == "claude":
         return ask_claude(png_list)
+    if MODE == "antigravity":
+        return ask_antigravity(png_list)
     return ask_gemini(png_list)
+
+
+
+def ask_antigravity(png_list):
+    """Auto-send the batch to Antigravity via the official agy CLI.
+
+    Alt-Alt saves images, L runs `agy -p` headless with the image files,
+    and the answer comes back to the overlay below the cursor. No manual
+    paste, no tab switching. Sign-in stays inside agy (run `agy` once in
+    a terminal and sign in with your Google account first).
+    """
+    import json
+    import shutil
+    import subprocess
+    import tempfile
+
+    agy = shutil.which("agy")
+    if not agy:
+        raise RuntimeError(
+            "Antigravity CLI (agy) not found. Install it from "
+            "antigravity.google, run `agy` once in a terminal to sign in, "
+            "then restart this app."
+        )
+    with tempfile.TemporaryDirectory(prefix="alt-snap-") as tmp:
+        paths = []
+        for i, png in enumerate(png_list, 1):
+            path = Path(tmp) / f"capture-{i}.png"
+            path.write_bytes(png)
+            paths.append(str(path))
+        prompt = (
+            "Look at these image files in order: " + ", ".join(paths) + ". "
+            "Do not run shell commands and do not edit files. " + AI_PROMPT
+        )
+        cmd = [agy, "-p", prompt, "--mode", "plan",
+               "--output-format", "json", "--print-timeout", "180s"]
+        model = os.environ.get("ANTIGRAVITY_MODEL", "").strip()
+        if model:
+            cmd += ["--model", model]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=200)
+    if proc.returncode != 0:
+        raise RuntimeError(f"agy failed: {(proc.stderr or proc.stdout)[:200]}")
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return proc.stdout.strip()
+    if data.get("status") not in (None, "SUCCESS"):
+        raise RuntimeError(f"agy status {data.get('status')}: {str(data)[:200]}")
+    return str(data.get("response", "")).strip()
 
 
 def copy_image_to_clipboard(png_bytes):
@@ -273,7 +327,7 @@ def process_capture(p1, p2):
     x, y = p2
     try:
         png = capture_region(p1, p2)
-        if MODE in ("gemini", "claude"):
+        if MODE in ("gemini", "claude", "antigravity"):
             if len(state["batch"]) >= MAX_BATCH_IMAGES:
                 ui_queue.put((
                     "show", x, y,

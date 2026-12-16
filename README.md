@@ -80,7 +80,7 @@ restating the question.
 ## Choose the answering AI
 
 Set `AI_MODE` in `.env`, or press **G** while running to switch between
-Gemini and Antigravity without restarting.
+Gemini, OpenAI, Antigravity and Server (license) without restarting.
 
 - **`AI_MODE=gemini`** (default, fastest): Gemini API with your free-tier
   key in `GEMINI_API_KEY`. Primary model `gemini-3.5-flash-lite`, with
@@ -102,6 +102,19 @@ Gemini and Antigravity without restarting.
   Each call is a full agent run, so it is slower (around 10 seconds) and
   uses more Antigravity quota than Gemini mode. Press **G** to jump back
   to Gemini when Antigravity feels slow.
+- **`AI_MODE=server`** (customer/license mode): no API key on this machine.
+  The app sends the images plus your license key to a quota server, which
+  holds the real Gemini/OpenAI keys, deducts credits (Short 1/image,
+  Long 5/image, daily max per plan) and hard-stops when quota runs out.
+  Set in `.env`:
+
+  ```ini
+  AI_MODE=server
+  LICENSE_KEY=ASN-your-license-key
+  QUOTA_SERVER_URL=http://127.0.0.1:8787
+  ```
+
+  The Shift+/ panel shows your plan and credits left after each answer.
 - **`AI_MODE=openai`**: OpenAI API, called directly like Gemini, so it
   is fast (a few seconds). Put `OPENAI_API_KEY=...` in `.env` (key from
   https://platform.openai.com) and optionally

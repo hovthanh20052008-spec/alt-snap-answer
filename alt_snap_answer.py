@@ -61,7 +61,7 @@ def _log_error(where):
 
 
 # ---------------------------------------------------------------- config
-MODE = os.environ.get("AI_MODE", "gemini").strip().lower()  # gemini | openai | claude | antigravity; set AI_MODE in .env
+MODE = os.environ.get("AI_MODE", "gemini").strip().lower()  # gemini | openai | claude | antigravity | server; set AI_MODE in .env
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-5")
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6-luna")  # cheapest current small tier
 GEMINI_MODEL = "gemini-3.5-flash-lite"    # primary: fast, high free quota, enough for simple questions
@@ -139,6 +139,8 @@ load_env_file()
 MODE = os.environ.get("AI_MODE", MODE).strip().lower()
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", CLAUDE_MODEL)
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", OPENAI_MODEL)
+LICENSE_KEY = os.environ.get("LICENSE_KEY", "").strip()  # customer license ASN-... (server mode)
+QUOTA_SERVER_URL = os.environ.get("QUOTA_SERVER_URL", "http://127.0.0.1:8787").strip().rstrip("/")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
@@ -165,7 +167,7 @@ def current_prompt():
 
 
 def max_answer_tokens():
-    return 900 if state.get("answer_mode") == "long" else 160
+    return 900 if state.get("answer_mode") == "long" else 600  # thinking tokens count toward the cap; 160 caused empty answers on hard questions
 
 # ------------------------------------------------------------- usage log
 # Local daily counter per API mode, shown in the Shift+/ panel. The APIs
@@ -213,6 +215,10 @@ def usage_line(mode):
     entry = data.get(mode, {"requests": 0, "tokens": 0})
     used, tokens = entry["requests"], entry["tokens"]
     line = f"Today: {used} requests, {tokens:,} tokens"
+    if mode == "server":
+        left = state.get("credits_left")
+        plan = (state.get("plan") or "license").title()
+        return f"{plan} license" + (f"  \u2022  {left:,} credits left" if isinstance(left, int) else "  \u2022  credits: ask once to see")
     if mode == "gemini":
         return line + f"  \u2022  ~{max(0, DAILY_LIMITS['gemini'] - used)} left today"
     if mode == "openai":
@@ -280,6 +286,9 @@ def capture_region(p1, p2):
         name = time.strftime("capture-%Y%m%d-%H%M%S.png")
         img.save(CAPTURE_DIR / name)
 
+    # Downscale big captures: image tokens scale with size, text stays readable
+    if max(img.size) > 1280:
+        img.thumbnail((1280, 1280), Image.LANCZOS)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
@@ -417,8 +426,49 @@ def ask_openai(png_list):
     return "".join(texts).strip()
 
 
+
+def ask_server(png_list):
+    """Customer mode: send images + license key to the quota server.
+
+    The server holds the real Gemini/OpenAI keys, deducts credits
+    (Short 1/image, Long 5/image) and hard-stops when quota is out.
+    The customer app never sees an API key.
+    """
+    import base64
+    if not LICENSE_KEY or LICENSE_KEY == "paste_your_license_here":
+        raise RuntimeError("Set LICENSE_KEY=ASN-... in .env (your license from the seller).")
+    images = [base64.b64encode(png).decode() for png in png_list]
+    mode = state.get("answer_mode", "short")
+    try:
+        resp = requests.post(
+            QUOTA_SERVER_URL + "/v1/ask",
+            json={"images": images, "mode": mode},
+            headers={"X-License-Key": LICENSE_KEY},
+            timeout=MODEL_TIMEOUT + 10,
+        )
+    except requests.RequestException as exc:
+        raise RuntimeError(f"Cannot reach quota server ({QUOTA_SERVER_URL}): {exc}") from exc
+    try:
+        data = resp.json()
+    except ValueError:
+        data = {}
+    if resp.status_code == 402:
+        raise RuntimeError("Out of quota / license expired. Renew to keep using.")
+    if resp.status_code == 429:
+        raise RuntimeError("Daily max reached. Try again tomorrow.")
+    if resp.status_code == 401:
+        raise RuntimeError("License key invalid. Check LICENSE_KEY in .env.")
+    if resp.status_code != 200:
+        raise RuntimeError(f"Quota server error {resp.status_code}: {data.get('error', resp.text[:120])}")
+    state["credits_left"] = data.get("credits_left")
+    state["plan"] = data.get("plan")
+    return (data.get("answer") or "").strip()
+
+
 def ask_ai(png_list):
-    mode = state.get("mode", MODE)  # G key cycles gemini -> openai -> antigravity live
+    mode = state.get("mode", MODE)  # G key cycles gemini -> openai -> antigravity -> server live
+    if mode == "server":
+        return ask_server(png_list)
     if mode == "openai":
         return ask_openai(png_list)
     if mode == "claude":
@@ -670,11 +720,11 @@ def start_listener():
         elif state["paused"]:
             return  # paused: Alt/L/M/G/Esc do nothing until Shift+P resumes
         elif char in ("g", "G") and alt_down_at[0] is None:
-            cycle = ["gemini", "openai", "antigravity"]
+            cycle = ["gemini", "openai", "antigravity", "server"]
             current = state["mode"] if state["mode"] in cycle else "gemini"
             state["mode"] = cycle[(cycle.index(current) + 1) % len(cycle)]
             labels = {"gemini": "Gemini (fast)", "openai": "OpenAI",
-                      "antigravity": "Antigravity"}
+                      "antigravity": "Antigravity", "server": "Server (license)"}
             x, y = cursor_pos()
             ui_queue.put(("refresh_status",))  # panel updates live, no reopen
             ui_queue.put(("show", x, y, labels[state["mode"]], 2))
@@ -887,6 +937,8 @@ class HelpButton:
             name = f"OpenAI ({OPENAI_MODEL})"
         elif mode == "claude":
             name = f"Claude ({CLAUDE_MODEL})"
+        elif mode == "server":
+            name = "Server (license key)"
         else:
             name = "Gemini Flash-Lite (fast)"
         text = f"Using: {name}  \u2022  {state.get('answer_mode', 'short').title()} answer"

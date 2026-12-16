@@ -562,27 +562,34 @@ def process_capture(p1, p2):
         state["busy"] = False
 
 
+SUP=str.maketrans("0123456789+-=()n","⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ")
+SUB=str.maketrans("0123456789+-=()aehijklmnoprstuvx","₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ")
+SYM={r"\times":"×",r"\div":"÷",r"\pm":"±",r"\mp":"∓",r"\le":"≤",r"\leq":"≤",r"\ge":"≥",r"\geq":"≥",r"\neq":"≠",r"\ne":"≠",r"\approx":"≈",r"\pi":"π",r"\infty":"∞",r"\rightarrow":"→",r"\leftarrow":"←",r"\Rightarrow":"⇒",r"\Leftrightarrow":"⇔",r"\cdot":"·",r"\alpha":"α",r"\beta":"β",r"\gamma":"γ",r"\delta":"δ",r"\epsilon":"ε",r"\theta":"θ",r"\lambda":"λ",r"\mu":"μ",r"\sigma":"σ",r"\phi":"φ",r"\omega":"ω",r"\Delta":"Δ",r"\Omega":"Ω",r"\sum":"∑",r"\prod":"∏",r"\int":"∫",r"\in":"∈",r"\notin":"∉",r"\subset":"⊂",r"\subseteq":"⊆",r"\cup":"∪",r"\cap":"∩",r"\emptyset":"∅",r"\forall":"∀",r"\exists":"∃",r"\perp":"⊥",r"\parallel":"∥",r"\angle":"∠",r"\triangle":"△",r"\cong":"≅",r"\sim":"∼",r"\propto":"∝",r"\circ":"°",r"\degree":"°",r"\ldots":"…",r"\cdots":"⋯",r"\pm":"±"}
+KEEP={"sin","cos","tan","cot","sec","csc","log","ln","lim","max","min","exp","det","gcd","mod"}
 def clean_math(text):
-    """Safety net: convert any LaTeX the model still emits to plain symbols."""
-    import re
-    if not text:
-        return text
-    text = re.sub(r"\\d?frac\{([^{}]+)\}\{([^{}]+)\}", r"(\1)/(\2)", text)
-    text = re.sub(r"\\sqrt\{([^{}]+)\}", "\u221a(\\1)", text)
-    for latex, symbol in (
-        (r"\\times", "\u00d7"), (r"\\div", "\u00f7"), (r"\\pm", "\u00b1"),
-        (r"\\mp", "\u2213"), (r"\\leq?", "\u2264"), (r"\\geq?", "\u2265"),
-        (r"\\neq", "\u2260"), (r"\\approx", "\u2248"), (r"\\pi", "\u03c0"),
-        (r"\\infty", "\u221e"), (r"\\rightarrow", "\u2192"),
-        (r"\\Rightarrow", "\u21d2"), (r"\\degree", "\u00b0"),
-        (r"\\cdot", "\u00b7"), (r"\\alpha", "\u03b1"), (r"\\beta", "\u03b2"),
-        (r"\\theta", "\u03b8"), (r"\\Delta", "\u0394"),
-        (r"\\sum", "\u2211"), (r"\\int", "\u222b"),
-    ):
-        text = re.sub(latex + r"\b", symbol, text)
-    text = text.replace("$$", "").replace("$", "")
-    text = re.sub(r"\\[a-zA-Z]+", "", text)  # drop leftover LaTeX commands
-    text = text.replace("{", "(").replace("}", ")")
+    if not text: return text
+    # innermost-first so nested \frac{\sqrt{2}}{2} works
+    for _ in range(8):
+        new=re.sub(r"\\d?frac\{([^{}]+)\}\{([^{}]+)\}",r"(\1)/(\2)",text)
+        new=re.sub(r"\\sqrt\[([^{}]+)\]\{([^{}]+)\}",r"\1√(\2)",new)
+        new=re.sub(r"\\sqrt\{([^{}]+)\}",r"√(\1)",new)
+        new=re.sub(r"\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]+)\}",r"\1",new)
+        if new==text: break
+        text=new
+    text=re.sub(r"\\(?:left|right)\s*","",text)
+    for k in sorted(SYM,key=len,reverse=True):
+        text=re.sub(re.escape(k)+r"(?![a-zA-Z])",SYM[k],text)
+    for name in KEEP:
+        text=re.sub(r"\\"+name+r"(?![a-zA-Z])",name,text)
+    text=re.sub(r"\^\{([^{}]+)\}",lambda m:"^"+m.group(1) if any(c not in "0123456789+-=()n" for c in m.group(1)) else m.group(1).translate(SUP),text)
+    text=re.sub(r"\^([0-9+\-n])",lambda m:m.group(1).translate(SUP),text)
+    text=re.sub(r"_\{([^{}]+)\}",lambda m:"_"+m.group(1) if any(c not in "0123456789+-=()aehijklmnoprstuvx" for c in m.group(1)) else m.group(1).translate(SUB),text)
+    text=re.sub(r"_([0-9])",lambda m:m.group(1).translate(SUB),text)
+    # strip only paired math delimiters, keep $HOME / prices and code braces
+    text=re.sub(r"\$\$(.+?)\$\$",r"\1",text,flags=re.S)
+    text=re.sub(r"\$([^$\n]+)\$",r"\1",text)
+    text=text.replace("^°","°")
+    text=re.sub(r"\\[,;:! ]"," ",text)
     return text.strip()
 
 

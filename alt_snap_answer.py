@@ -655,6 +655,16 @@ def process_send_batch():
         print(f"Answer in {time.time() - started:.1f}s", flush=True)
         ui_queue.put(("refresh_status",))  # panel usage updates live
         state["batch"] = []  # clear only after a successful answer
+        if answer:
+            hist = state.setdefault("history", [])
+            hist.append(answer)
+            del hist[:-20]  # keep last 20 answers
+            state["history_idx"] = len(hist)
+            try:
+                with (BASE_DIR / "answers-history.txt").open("a", encoding="utf-8") as fh:
+                    fh.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + answer.replace("\n", " / ") + "\n")
+            except Exception:
+                pass
         ui_queue.put(("show", x, y, answer or "(empty answer)", OVERLAY_SECONDS))
     except Exception as exc:  # keep the batch so L can retry
         print(f"Send failed after {time.time() - started:.1f}s: {exc}", flush=True)
@@ -736,6 +746,17 @@ def start_listener():
             if not state["busy"]:
                 state["batch"] = []  # Esc clears unsent captures
             ui_queue.put(("hide",))
+        elif char in ("h", "H") and alt_down_at[0] is None:
+            hist = state.get("history") or []
+            if hist:
+                idx = state.get("history_idx", len(hist)) - 1
+                if idx < 0:
+                    idx = len(hist) - 1
+                state["history_idx"] = idx
+                x, y = cursor_pos()
+                ui_queue.put(("show", x, y,
+                              f"({idx + 1}/{len(hist)}) " + hist[idx],
+                              OVERLAY_SECONDS))
         elif char in ("l", "L") and alt_down_at[0] is None:
             trigger_send()  # typing l with nothing saved: trigger_send does nothing
 

@@ -746,7 +746,9 @@ def start_listener():
             if not state["busy"]:
                 state["batch"] = []  # Esc clears unsent captures
             ui_queue.put(("hide",))
-        elif char in ("h", "H") and alt_down_at[0] is None:
+        elif char == "H" and alt_down_at[0] is None:
+            ui_queue.put(("history_list",))  # Shift+H: pick from recent answers
+        elif char == "h" and alt_down_at[0] is None:
             hist = state.get("history") or []
             if hist:
                 idx = state.get("history_idx", len(hist)) - 1
@@ -1014,12 +1016,38 @@ def main():
     help_button.set_size(SIZES[state.get("size", 0)])
     start_listener()
 
+
+    def show_history_picker():
+        hist = state.get("history") or []
+        win = tk.Toplevel(root)
+        win.title("Recent answers — click to view")
+        win.attributes("-topmost", True)
+        if not hist:
+            tk.Label(win, text="No answers yet.", font=("Segoe UI", 11)).pack(padx=20, pady=16)
+        for i in range(len(hist) - 1, -1, -1):
+            preview = hist[i].replace("\n", " / ")
+            if len(preview) > 70:
+                preview = preview[:70] + "…"
+            def pick(idx=i):
+                state["history_idx"] = idx
+                x, y = cursor_pos()
+                overlay.show(x, y, f"({idx + 1}/{len(hist)}) " + hist[idx], OVERLAY_SECONDS)
+                win.destroy()
+            tk.Button(win, text=f"{i + 1}. {preview}", font=("Segoe UI", 10),
+                      anchor="w", width=72, command=pick).pack(fill="x", padx=8, pady=2)
+        win.update_idletasks()
+        x = (win.winfo_screenwidth() - win.winfo_reqwidth()) // 2
+        y = (win.winfo_screenheight() - win.winfo_reqheight()) // 2
+        win.geometry(f"+{x}+{y}")
+
     def poll():
         try:
             while True:
                 msg = ui_queue.get_nowait()
                 if msg[0] == "show":
                     overlay.show(msg[1], msg[2], msg[3], msg[4])
+                elif msg[0] == "history_list":
+                    show_history_picker()
                 elif msg[0] == "toggle_help":
                     help_button.toggle_visibility()
                 elif msg[0] == "resize":
